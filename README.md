@@ -14,6 +14,12 @@ Download the ZIP from Releases, extract all of it, and open `Veil.exe`. Windows 
 
 Off until you turn them on under **Protection**. While on, what you type in the address bar goes to your chosen search engine as you type it, without cookies. Addresses, e-mail addresses, long codes and pasted text are never sent.
 
+## Update notice
+
+Veil asks GitHub for the newest version number when it opens and once a day after that (hourly if a check fails), and shows a notice if there is one. It never downloads or installs anything by itself. GitHub sees your IP address, but no cookies. Turn it off under **Protection**.
+
+The check only works while this repository is public.
+
 ## Two versions in one app
 
 Open **Protection** (the shield) and press **Switch** to change between them. Settings and bookmarks stay; the session is erased.
@@ -42,7 +48,7 @@ Open **Protection** (the shield) and press **Switch** to change between them. Se
 - `npm start`: run the JavaScript version from source
 - `npm run lists`: download fresh blocklists
 - `npm run package`: build only the JavaScript version into `app` (close Veil first)
-- `npm run test:tracking`, `test:network`, `test:storage`, `test:window`, `test:suggest`, `test:lock`
+- `npm run test:tracking`, `test:network`, `test:storage`, `test:window`, `test:suggest`, `test:update`, `test:lock`
 
 ## Updating the engine
 
@@ -59,6 +65,6 @@ then `npm run lists`, `npm run package` and the tests.
 - Windows can move memory to its page file. Full-disk encryption covers that.
 - Fingerprinting is reduced, not eliminated.
 - Pop-up windows open as tabs, so some "sign in with..." windows will not work.
-- Veil does not update itself. Old engines have known security holes, so get new releases.
+- Veil tells you about new versions but does not install them. Old engines have known security holes, so get new releases.
 
 Parts made by others are listed in [THIRD-PARTY.md](THIRD-PARTY.md).

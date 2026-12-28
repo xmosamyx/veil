@@ -1,5 +1,6 @@
 //! Veil: a private browser that forgets. Rust around the Chromium engine (CEF).
 //! `bootstrap.exe` from CEF, renamed Veil.exe, sets up the sandbox and calls `RunWinMain`.
+mod update;
 mod app;
 mod commands;
 #[cfg(feature = "testing")]

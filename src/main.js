@@ -53,12 +53,18 @@ const SUGGEST = {
   startpage: 'https://www.startpage.com/osuggestions?q=',
   brave: 'https://search.brave.com/api/suggest?q=',
 };
+const VERSION = require('../package.json').version;
+const UPDATE = {
+  url: 'https://api.github.com/repos/xmosamyx/veil/releases/latest', page: 'https://github.com/xmosamyx/veil/releases/latest',
+  first: 5000, again: 24 * 3600000, failed: 3600000,
+};
 const RISKY = /\.(exe|msi|msix|appx|bat|cmd|com|scr|pif|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|cpl|msc|reg|lnk|url|jar|iso|img|vhdx?|application|appref-ms|chm|dll|sct|settingcontent-ms|docm|xlsm|pptm)$/i;
 const UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split('.')[0]}.0.0.0 Safari/537.36`;
 
 const SWITCH = 77; // tells the starter to open the other version
 let switching = false;
-let win, vault, files, ses, seed, fpScript, asker, asking;
+let win, vault, files, ses, seed, fpScript, asker, asking, updating, updateTimer;
+let update = { state: '', newest: '' };
 let tabs = [];
 let activeId = 0;
 let nextId = 1;
@@ -92,6 +98,7 @@ function snapshot() {
       };
     }),
     settings: settings(),
+    update: { ...update, version: VERSION },
     engine: 'JavaScript', canSwitch: !!process.env.VEIL_STARTER,
     bookmarks: vault.data.bookmarks,
     history: history.slice(0, 200),
@@ -331,6 +338,51 @@ function cleanSuggestions(list, q) {
   return [...new Set(ok)].filter((x) => x && x !== q).slice(0, 6);
 }
 
+// ---- Update notice -----------------------------------------------------------
+// Tells the user when a newer Veil is out. It never downloads or installs anything.
+function planUpdate(ms) {
+  clearTimeout(updateTimer);
+  if (settings().updates && UPDATE.url) updateTimer = setTimeout(checkUpdate, ms);
+}
+function restartUpdate() {
+  updating?.abort();
+  updating = null;
+  clearTimeout(updateTimer);
+  update = { state: '', newest: '' };
+  planUpdate(0);
+}
+async function checkUpdate() {
+  const a = updating = new AbortController();
+  const timer = setTimeout(() => a.abort(), 20000);
+  const ask = () => asker.fetch(UPDATE.url, { credentials: 'omit', cache: 'no-store', redirect: 'error', signal: a.signal });
+  let found = null;
+  try {
+    const r = await ask().catch(async () => { await new Promise((ok) => setTimeout(ok, 250)); a.signal.throwIfAborted(); return ask(); });
+    const body = r.ok ? await r.text() : '';
+    if (body.length <= 262144) found = latestIn(body);
+  } catch { /* offline, or GitHub did not answer */ }
+  clearTimeout(timer);
+  if (updating !== a) return; // switched off meanwhile
+  if (found) update = newer(found, VERSION) ? { state: 'new', newest: found } : { state: 'newest', newest: '' };
+  else if (update.state !== 'new') update = { state: 'failed', newest: '' };
+  push();
+  planUpdate(found ? UPDATE.again : UPDATE.failed);
+}
+/** Only a plain version number is ever used from the answer. */
+function latestIn(body) {
+  try {
+    const v = JSON.parse(body);
+    if (v.draft === true || v.prerelease === true) return null;
+    const m = /^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})$/.exec(v.tag_name);
+    return m && m.slice(1).map(Number).join('.');
+  } catch { return null; }
+}
+function newer(found, mine) {
+  const [f, m] = [found, mine].map((v) => v.split('.').map(Number));
+  const i = f.findIndex((n, k) => n !== m[k]);
+  return i >= 0 && f[i] > m[i];
+}
+
 function closeTab(id) {
   const i = tabs.findIndex((t) => t.id === id);
   if (i < 0) return;
@@ -455,6 +507,7 @@ const commands = {
     s[name] = value;
     vault.save();
     if (name === 'suggest') asking?.abort();
+    if (name === 'updates') restartUpdate();
     if (name === 'encryptedDns') applyDns();
     if (name === 'reduceFingerprint') applyFingerprint();
     if (name === 'blockScreenshots') win.setContentProtection(value);
@@ -484,6 +537,7 @@ const commands = {
     if (f) { f.item?.cancel(); files.remove(f); push(); }
   },
   suggest: (text) => suggest(text),
+  openUpdate: () => { createTab(UPDATE.page); },
   erase: () => erase(),
   switchEngine: () => { if (process.env.VEIL_STARTER) { switching = true; setImmediate(() => win.close()); } },
 };
@@ -540,6 +594,7 @@ async function start() {
   createTab('');
   await win.loadURL('veil://ui/');
   win.show();
+  planUpdate(UPDATE.first);
   if (files.leftovers) setTimeout(() => signal('message', `${STILL_OPEN} Close it, then erase again.`), 500);
 }
 
@@ -554,7 +609,7 @@ started.catch((e) => { dialog.showErrorBox('Veil could not start', String(e?.mes
 
 // Used only by test/; the packaged app has no way to reach this.
 module.exports = {
-  started, commands, erase, createTab, go, toUrl, maySuggest, SUGGEST,
+  started, commands, erase, createTab, go, toUrl, maySuggest, SUGGEST, UPDATE, VERSION, latestIn, newer,
   get win() { return win; }, get tabs() { return tabs; }, get ses() { return ses; }, get files() { return files; },
   get vault() { return vault; }, active, snapshot,
 };

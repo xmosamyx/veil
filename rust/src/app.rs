@@ -23,7 +23,7 @@ pub struct App {
     pub hwnd: HWND, pub ui: Option<Browser>, ui_hwnd: HWND, pub tabs: Vec<Tab>, pub active: i32, next: i32, bounds: [i32; 4],
     pub session: Option<RequestContext>, pub asker: Option<RequestContext>, pub asking: Option<Urlrequest>, pub asked: u32, session_ready: bool, pub epoch: u32, seed: String,
     pub vault: Vault, pub files: TempFiles, pub downloads: Vec<Download>, pub history: Vec<Visit>,
-    fullscreen: i32, placement: Option<win::Placement>, pushing: bool, closing: bool, alive: HashSet<i32>, pub leftovers: bool,
+    fullscreen: i32, placement: Option<win::Placement>, pushing: bool, closing: bool, alive: HashSet<i32>, pub leftovers: bool, pub update: crate::update::Update,
 }
 thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
 pub fn with<R>(f: impl FnOnce(&mut App) -> R) -> R { APP.with(|a| f(a.borrow_mut().as_mut().expect("started"))) }
@@ -44,7 +44,7 @@ pub fn start(data: &Path) -> std::io::Result<bool> {
     win::hide_from_capture(hwnd, vault.data.settings.block_screenshots);
     APP.with(|a| *a.borrow_mut() = Some(App {
         hwnd, ui: None, ui_hwnd: std::ptr::null_mut(), tabs: vec![], active: 0, next: 1, bounds: [0, 84, 800, 600], session: None, asker: None, asking: None, asked: 0, session_ready: false, epoch: 0,
-        seed: String::new(), vault, files, downloads: vec![], history: vec![], fullscreen: 0, placement: None, pushing: false, closing: false, alive: HashSet::new(), leftovers: false,
+        seed: String::new(), vault, files, downloads: vec![], history: vec![], fullscreen: 0, placement: None, pushing: false, closing: false, alive: HashSet::new(), leftovers: false, update: Default::default(),
     }));
     Ok(clean)
 }
@@ -59,6 +59,7 @@ pub fn open_window() {
     if let Some(x) = &extra { x.set_bool(Some(&"own".into()), 1); }
     browser_host_create_browser(Some(&info), Some(&mut handlers::Window::new()), Some(&"veil://ui/".into()), Some(&page_settings()), extra.clone().as_mut(), None);
     win::show(hwnd);
+    crate::update::restart(true);
     #[cfg(feature = "testing")]
     crate::driver::listen();
 }
@@ -98,7 +99,7 @@ pub fn stop() -> bool {
     #[cfg(feature = "testing")]
     crate::driver::let_go();
     let clean = a.files.wipe();
-    a.tabs.clear(); a.ui = None; a.session = None; a.asker = None;
+    a.tabs.clear(); a.ui = None; a.session = None; a.asker = None; a.update = Default::default();
     win::destroy(a.hwnd);
     clean
 }
@@ -399,6 +400,7 @@ pub fn snapshot(a: &App) -> Json {
             "error": t.error.as_ref().map(|e| json!({ "code": e.code, "desc": e.desc, "host": e.host, "canUseHttp": e.can_use_http })),
         })).collect::<Vec<_>>(),
         "settings": a.vault.data.settings,
+        "update": a.update.seen(),
         "engine": "Rust", "canSwitch": crate::commands::can_switch(),
         "bookmarks": a.vault.data.bookmarks,
         "history": a.history.iter().take(200).map(|h| json!({ "url": h.url, "title": h.title, "at": h.at })).collect::<Vec<_>>(),

@@ -76,6 +76,7 @@ pub fn run(name: &str, arg: Json, reply: Reply) {
         "minimize" => win::minimize(with(|a| a.hwnd)),
         "maximize" => win::toggle_maximize(with(|a| a.hwnd)),
         "drag" => win::drag(with(|a| a.hwnd), text() == "top"),
+        "openUpdate" => { app::new_tab(crate::update::PAGE, false); }
         "switchEngine" if can_switch() => { SWITCHING.store(true, Ordering::Relaxed); reply.ok(); return app::close_all(); }
         "close" => { reply.ok(); return app::close_all(); }
         _ => return reply.send(false, json!("Refused")),
@@ -88,7 +89,7 @@ fn setting(name: &str, value: &Json) {
         let s = &mut a.vault.data.settings;
         let flag = match name {
             "blockTrackers" => &mut s.block_trackers, "httpsOnly" => &mut s.https_only, "reduceFingerprint" => &mut s.reduce_fingerprint,
-            "encryptedDns" => &mut s.encrypted_dns, "blockDevices" => &mut s.block_devices, "blockScreenshots" => &mut s.block_screenshots, "suggest" => &mut s.suggest,
+            "encryptedDns" => &mut s.encrypted_dns, "blockDevices" => &mut s.block_devices, "blockScreenshots" => &mut s.block_screenshots, "suggest" => &mut s.suggest, "updates" => &mut s.updates,
             "search" => {
                 let Some((n, _)) = address::ENGINES.iter().find(|(n, _)| value == n) else { return false };
                 s.search = n.to_string();
@@ -106,6 +107,7 @@ fn setting(name: &str, value: &Json) {
     let (choices, hwnd) = with(|a| (a.vault.data.settings.clone(), a.hwnd));
     SHARED.write().unwrap().choices = choices.clone();
     if name == "suggest" { app::renew_asker(); }
+    if name == "updates" { crate::update::restart(false); }
     if name == "encryptedDns" { engine::apply_dns(); }
     if name == "blockScreenshots" { win::hide_from_capture(hwnd, choices.block_screenshots); }
     app::push();

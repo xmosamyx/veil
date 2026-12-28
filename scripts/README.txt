@@ -18,9 +18,15 @@ Off until you turn them on: open Protection and tick "Search suggestions". While
 the address bar goes to your chosen search engine as you type it. Addresses, e-mail addresses, long
 codes and pasted text are never sent.
 
+NEW VERSIONS
+Veil asks GitHub for the newest version number when it opens and then daily, and tells you if there is
+one. It never installs anything by itself. GitHub sees your IP address, but no cookies. You can turn
+this off under Protection. To update, close Veil, unpack the new ZIP, and copy the "data" folder from
+your old Veil folder into the new one.
+
 REMOVE
 Close Veil and delete its folder. Everything Veil saves is in the "data" folder inside it.
 
 LIMITS
 Websites still see your IP address; only a VPN or Tor hides that.
-Veil does not update itself. Get a new release regularly, because old engines have known security holes.
+Veil does not install updates itself. Get new releases, because old engines have known security holes.

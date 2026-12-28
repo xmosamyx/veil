@@ -111,6 +111,24 @@ function drawContent(t) {
   $('start-links').replaceChildren(...links);
 }
 
+// ---- Update notice -----------------------------------------------------------
+let later = ''; // the version the user chose to put off, until Veil is opened again
+function drawUpdate() {
+  const { state: s, newest, version } = state.update;
+  $('update').hidden = s !== 'new' || later === newest;
+  const text = `Veil ${newest} is available. You have ${version}.`;
+  if ($('update-text').textContent !== text) $('update-text').textContent = text;
+}
+const updateHint = () => {
+  const { state: s, newest, version } = state.update;
+  if (s === 'new') return `Veil ${newest} is available. You have ${version}.`;
+  if (s === 'newest') return `You have ${version}, the newest version.`;
+  if (s === 'failed') return `The last check did not work. You have ${version}.`;
+  return `You have ${version}.`;
+};
+$('update-later').onclick = () => { later = state.update.newest; drawUpdate(); };
+$('update-open').onclick = () => { later = state.update.newest; drawUpdate(); send('openUpdate'); };
+
 const TOGGLES = [
   ['blockTrackers', 'Block trackers and ads', ''],
   ['httpsOnly', 'Encrypted connections only', ''],
@@ -140,6 +158,7 @@ const PANELS = {
       el('div', { className: 'row' }, el('div', { className: 'what' }, 'AI and bot lock', el('small', { textContent: 'Remote control is switched off' })), el('span', { className: 'fixed', textContent: 'Always on' })),
       el('div', { className: 'row' }, el('label', { htmlFor: 's-search', textContent: 'Search with' }), pick),
       toggle(['suggest', 'Search suggestions', `Sends what you type to ${SEARCHES.find(([n]) => n === s.search)[1]} as you type it`]),
+      toggle(['updates', 'Tell me about new versions', `Asks GitHub when Veil opens, then daily. ${updateHint()}`]),
       ...engineRow(),
       eraseButton(),
     ];
@@ -192,7 +211,7 @@ function drawPanel(force) {
   if ($('panel').hidden === !!panel) { $('panel').hidden = !panel; sendBounds(); }
   document.querySelectorAll('.panel-btn').forEach((b) => b.setAttribute('aria-expanded', b.dataset.panel === panel));
   if (!panel) { lastPanel = ''; return; }
-  const key = JSON.stringify([panel, state.settings, state.downloads, state.history, state.bookmarks, tab().blocked]);
+  const key = JSON.stringify([panel, state.settings, state.downloads, state.history, state.bookmarks, state.update, tab().blocked]);
   if (!force && key === lastPanel) return; // keep focus and open menus steady
   lastPanel = key;
   const id = document.activeElement?.id;
@@ -205,7 +224,7 @@ function draw(s) {
   const switched = state && state.activeId !== s.activeId;
   state = s;
   if (switched) { editing = false; $('find').hidden = true; }
-  drawTabs(); drawBar(tab()); drawContent(tab()); drawPanel();
+  drawTabs(); drawBar(tab()); drawContent(tab()); drawUpdate(); drawPanel();
 }
 
 // ---- Actions ---------------------------------------------------------------

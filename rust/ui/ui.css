@@ -60,6 +60,8 @@ header { background: var(--strip); }
 #star[aria-pressed=true] svg { fill: currentColor; }
 .panel-btn[aria-expanded=true] { background: var(--hover); }
 .shield { display: flex; align-items: center; gap: 6px; border: 0; padding: 0 9px; color: var(--safe); font-variant-numeric: tabular-nums; }
+#update { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 12px; background: var(--raised); border-bottom: 1px solid var(--line); }
+#update span { flex: 1; min-width: 0; }
 #suggest { padding: 4px 10px 8px; background: var(--raised); border-bottom: 1px solid var(--line); }
 #start-form + #suggest { width: min(560px, 100%); margin-top: 6px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; text-align: left; }
 #suggest div { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 7px; }

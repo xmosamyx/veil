@@ -1,4 +1,5 @@
 //! Veil's rules and storage. Nothing here depends on the web engine.
+pub mod release;
 pub mod address;
 pub mod rules;
 pub mod store;

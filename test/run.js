@@ -1,5 +1,5 @@
 'use strict';
-// Usage: node test/run.js <tracking|network|storage|window|suggest|restart>
+// Usage: node test/run.js <tracking|network|storage|window|suggest|update|restart>
 // Set VEIL_MAIN to app/resources/app.asar/src/main.js to test the packaged code.
 // Each group runs the real browser with its own throwaway data folder.
 const path = require('path');
@@ -64,8 +64,9 @@ const { app, desktopCapturer, dialog } = require('electron');
 const MAIN = process.env.VEIL_MAIN ? path.resolve(process.env.VEIL_MAIN) : path.join(__dirname, '../src/main.js');
 app.commandLine.appendSwitch('use-fake-device-for-media-stream'); // no real camera in tests
 const veil = require(MAIN);
-const group = process.argv.find((a) => ['tracking', 'network', 'storage', 'window', 'suggest', 'restart'].includes(a));
+const group = process.argv.find((a) => ['tracking', 'network', 'storage', 'window', 'suggest', 'update', 'restart'].includes(a));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+if (group !== 'update') veil.UPDATE.url = ''; // the other tests should not ask GitHub
 let failed = 0;
 const check = (name, ok, extra = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}${ok && !extra ? '' : `  ${typeof extra === 'string' ? extra : JSON.stringify(extra)}`}`); };
 async function until(fn, ms = 15000) {
@@ -324,6 +325,42 @@ const groups = {
     for (const search of Object.keys(real)) { veil.commands.setting({ name: 'search', value: search }); let got = []; for (let i = 0; i < 3 && !got.length; i++) got = await veil.commands.suggest('otter fa'); check(`${search} really answers`, got.length > 0 && got.length <= 6, got); }
     for (const k of Object.keys(real)) veil.SUGGEST[k] = `http://localhost:${engine}/?q=`;
     veil.commands.suggest('slow close'); await sleep(200); // Veil closes while this is still waiting
+  },
+
+  async update() {
+    const ui = (c) => veil.win.webContents.executeJavaScript(c, true);
+    const url = () => veil.active().url; const pageTop = () => veil.active().view.getBounds().y;
+    let tag = 'v9.0.0'; let raw = ''; let more = {}; const asks = [];
+    const github = await serve((q, s) => { asks.push(q.headers); s.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'me=1' }); s.end(raw || JSON.stringify({ tag_name: tag, draft: false, prerelease: false, html_url: 'https://evil.example/', ...more })); });
+    veil.UPDATE.url = `http://localhost:${github}/`;
+    await until(() => ui(`document.querySelectorAll('.tab').length`));
+    const bar = () => ui(`document.getElementById('update').hidden ? '' : document.getElementById('update-text').textContent`);
+    const hint = () => ui(`document.querySelector('label[for=s-updates]').textContent`);
+    const press = (id) => ui(`document.getElementById('${id}').click()`);
+    const mine = require('../package.json').version;
+    await until(bar, 20000);
+    check('a newer version is announced by itself after starting', (await bar()) === `Veil 9.0.0 is available. You have ${mine}.`, await bar());
+    check('asked once, without cookies or the name Veil', asks.length === 1 && !asks[0].cookie && !asks[0].referer && !/veil|electron/i.test(asks[0]['user-agent']), asks);
+    await press('update-open'); await sleep(800);
+    check('the button opens Veil\'s own release page, whatever the answer says', (await url()).startsWith('https://github.com/xmosamyx/veil/releases'), await url());
+    check('and the notice goes away', (await bar()) === '');
+    await ui(`document.querySelector('[data-panel=protection]').click()`); await sleep(300);
+    check('Protection still mentions it', (await hint()).includes('9.0.0 is available'), await hint());
+    const again = async () => { await press('s-updates'); await sleep(500); const n = asks.length; await press('s-updates'); await until(async () => asks.length > n, 8000).catch(() => {}); await sleep(900); return hint(); };
+    await press('s-updates'); await sleep(2500);
+    check('switched off: no more questions and no notice', asks.length === 1 && !(await hint()).includes('9.0.0') && (await bar()) === '', { asks: asks.length, hint: await hint() });
+    await press('s-updates'); await sleep(2500);
+    check('switched on again: asks right away', asks.length === 2 && asks.every((a) => !a.cookie), asks.length);
+    tag = 'v10.0.1'; await again(); const before = await pageTop();
+    check('a still newer version is announced again, above the page', (await bar()).includes('10.0.1') && before > 120, { bar: await bar(), before });
+    await press('update-later'); await sleep(400);
+    check('"Later" hides it and the page moves back up', (await bar()) === '' && (await pageTop()) < before - 30, { before, now: await pageTop() });
+    tag = `v${mine}`; check('same version: says it is the newest', (await again()).includes('the newest version') && (await bar()) === '', await hint());
+    tag = 'v0.9.0'; check('an older version is not announced', (await again()).includes('the newest version') && (await bar()) === '');
+    tag = 'v9.0.0'; more = { prerelease: true }; check('a test release is not announced', (await again()).includes('did not work') && (await bar()) === '', await hint());
+    more = {}; tag = '<img src=x onerror=alert(1)>9.0.0'; check('a strange version name is never shown', (await again()).includes('did not work') && (await bar()) === '');
+    raw = '<html>busy</html>'; check('a broken answer says the check did not work', (await again()).includes('did not work'));
+    raw = 'x'.repeat(400000); check('a huge answer is refused', (await again()).includes('did not work'));
   },
 
   async restart() {

@@ -43,7 +43,7 @@ const ps = (code) => execFileSync('powershell', ['-NoProfile', '-Command', code]
     check(`posing as an engine helper (${type}) opens nothing`, window === '0' && !opened, `exit ${code}`);
   }
   const dll = fs.readFileSync(path.join(path.dirname(exe), 'Veil.dll'));
-  check('the test control channel is not in the finished app', !['VEIL_DATA', 'VEIL_TEST_DNS', 'VEIL_NETLOG', 'VEIL_TEST_SUGGEST', 'unknown op'].some((m) => dll.includes(m)));
+  check('the test control channel is not in the finished app', !['VEIL_DATA', 'VEIL_TEST_DNS', 'VEIL_NETLOG', 'VEIL_TEST_SUGGEST', 'VEIL_TEST_UPDATE', 'unknown op'].some((m) => dll.includes(m)));
 
   // These settings would make the engine write its encryption keys or logs to a file.
   const keys = path.join(require('os').tmpdir(), `veil-keys-${process.pid}.txt`);

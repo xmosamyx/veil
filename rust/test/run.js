@@ -1,5 +1,5 @@
 'use strict';
-// Usage: node test/run.js <tracking|network|dns|storage|window|suggest|restart|idle>
+// Usage: node test/run.js <tracking|network|dns|storage|window|suggest|update|restart|idle>
 // Drives a real Veil built with the "testing" feature, each time with its own throwaway data folder.
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
@@ -377,6 +377,47 @@ const groups = {
     check('every engine setting was accepted', !(await v.state()).test.refused.length, (await v.state()).test.refused);
   },
 
+  async update() {
+    const ui = (c) => v.ui(c);
+    const url = async () => (await v.active()).url; const pageTop = async () => { const s = await v.state(); return s.test.rects[s.tabs.findIndex((t) => t.id === s.activeId)][1]; };
+    let tag = 'v9.0.0'; let raw = ''; let more = {}; const asks = [];
+    const github = await serve((q, s) => { asks.push(q.headers); s.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'me=1' }); s.end(raw || JSON.stringify({ tag_name: tag, draft: false, prerelease: false, html_url: 'https://evil.example/', ...more })); });
+    v = await new Veil({ VEIL_TEST_UPDATE: `http://localhost:${github}/` }).started();
+    const bar = () => ui(`document.getElementById('update').hidden ? '' : document.getElementById('update-text').textContent`);
+    const hint = () => ui(`document.querySelector('label[for=s-updates]').textContent`);
+    const press = (id) => ui(`document.getElementById('${id}').click()`);
+    const mine = require('../../package.json').version;
+    await until(bar, 20000);
+    check('a newer version is announced by itself after starting', (await bar()) === `Veil 9.0.0 is available. You have ${mine}.`, await bar());
+    check('asked once, without cookies or the name Veil', asks.length === 1 && !asks[0].cookie && !asks[0].referer && !/veil|electron/i.test(asks[0]['user-agent']), asks);
+    await press('update-open'); await sleep(800);
+    check('the button opens Veil\'s own release page, whatever the answer says', (await url()).startsWith('https://github.com/xmosamyx/veil/releases'), await url());
+    check('and the notice goes away', (await bar()) === '');
+    await ui(`document.querySelector('[data-panel=protection]').click()`); await sleep(300);
+    check('Protection still mentions it', (await hint()).includes('9.0.0 is available'), await hint());
+    const again = async () => { await press('s-updates'); await sleep(500); const n = asks.length; await press('s-updates'); await until(async () => asks.length > n, 8000).catch(() => {}); await sleep(900); return hint(); };
+    await press('s-updates'); await sleep(2500);
+    check('switched off: no more questions and no notice', asks.length === 1 && !(await hint()).includes('9.0.0') && (await bar()) === '', { asks: asks.length, hint: await hint() });
+    await press('s-updates'); await sleep(2500);
+    check('switched on again: asks right away', asks.length === 2 && asks.every((a) => !a.cookie), asks.length);
+    tag = 'v10.0.1'; await again(); const before = await pageTop();
+    check('a still newer version is announced again, above the page', (await bar()).includes('10.0.1') && before > 120, { bar: await bar(), before });
+    await press('update-later'); await sleep(400);
+    check('"Later" hides it and the page moves back up', (await bar()) === '' && (await pageTop()) < before - 30, { before, now: await pageTop() });
+    tag = `v${mine}`; check('same version: says it is the newest', (await again()).includes('the newest version') && (await bar()) === '', await hint());
+    tag = 'v0.9.0'; check('an older version is not announced', (await again()).includes('the newest version') && (await bar()) === '');
+    tag = 'v9.0.0'; more = { prerelease: true }; check('a test release is not announced', (await again()).includes('did not work') && (await bar()) === '', await hint());
+    more = {}; tag = '<img src=x onerror=alert(1)>9.0.0'; check('a strange version name is never shown', (await again()).includes('did not work') && (await bar()) === '');
+    raw = '<html>busy</html>'; check('a broken answer says the check did not work', (await again()).includes('did not work'));
+    raw = 'x'.repeat(400000); check('a huge answer is refused', (await again()).includes('did not work'));
+    raw = ''; tag = 'v9.0.0'; await press('s-updates'); await sleep(200); await press('s-updates'); await sleep(1050); // closes in the middle of a check
+    check('closes cleanly during a check', (await v.close()) === 0, String(v.code));
+    await sleep(500); const n = asks.length;
+    v = await new Veil({ VEIL_TEST_UPDATE: `http://localhost:${github}/` }).started(); await v.command('setting', { name: 'updates', value: false }); await v.close();
+    v = await new Veil({ VEIL_TEST_UPDATE: `http://localhost:${github}/` }).started(); await sleep(8000);
+    check('"off" is remembered, and then nothing is asked at all', asks.length === n && (await v.state()).settings.updates === false, asks.length - n);
+  },
+
   async restart() {
     // A page that is still having trackers blocked must not crash Veil while it closes.
     const busy = await serve((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<script>setInterval(()=>{for(let i=0;i<20;i++)fetch("https://www.google-analytics.com/a.js?"+Math.random(),{mode:"no-cors"}).catch(()=>{});document.title=Math.random()},4)</script>'); });
@@ -417,7 +458,9 @@ const groups = {
   async idle() {
     // Judged from the engine's own complete network log, not by watching from outside.
     const file = path.join(data, 'net.json');
-    v = await new Veil({ VEIL_NETLOG: file }).started();
+    // With the update notice off, as shipped otherwise.
+    v = await new Veil().started(); await v.command('setting', { name: 'updates', value: false }); await v.close();
+    v = await new Veil({ VEIL_NETLOG: file, VEIL_TEST_UPDATE: 'real' }).started();
     await v.command('minimize');
     await sleep(45000);
     if ((await v.state()).history.length) throw new Error('someone used the test window, so this run says nothing: run it again');
@@ -436,12 +479,19 @@ const groups = {
     check('no unencrypted name lookups at any time', !contacts.some((c) => /:53$/.test(c.to)), list(contacts));
     check('Google is never contacted', !events.some((e) => /google\.com/.test(JSON.stringify(e.params)) && /CONTROLLER|REQUEST_START|CONNECT_JOB/.test(e.type)));
     check('the log does see real visits', contacts.some((c) => c.at >= opened && !silent(c) && !quad9(c.to)) && requests.some((r) => r.url === 'https://example.com/'), list(contacts));
+    // With the notice on, GitHub is the only addition.
+    v = await new Veil().started(); await v.command('setting', { name: 'updates', value: true }); await v.close();
+    v = await new Veil({ VEIL_NETLOG: file, VEIL_TEST_UPDATE: 'real' }).started();
+    await v.command('minimize'); await sleep(14000); await v.close();
+    const on = require('./netlog.js')(file).requests.map((r) => r.url).filter((u) => !/^https:\/\/(9\.9\.9\.9|149\.112\.112\.112)\/dns-query/.test(u));
+    fs.rmSync(file);
+    check('with the update notice on, only GitHub is asked', on.length >= 1 && on.every((u) => u === 'https://api.github.com/repos/xmosamyx/veil/releases/latest'), on);
     note(`idle: ${list(idle)}; with example.com: ${list(contacts.filter((c) => !silent(c)))}`);
   },
 };
 
 (async () => {
-  const timer = setTimeout(() => { console.log(`FAIL  ${group}: timed out`); v?.child.kill(); process.exit(1); }, 100000);
+  const timer = setTimeout(() => { console.log(`FAIL  ${group}: timed out`); v?.child.kill(); process.exit(1); }, 125000);
   try { await groups[group](); } catch (e) { failed++; console.log(`FAIL  ${group}: ${e.stack}`); }
   if (v && v.code === undefined) { const c = await v.close(); check('closes cleanly', c === 0, String(c)); }
   const hits = marked();
