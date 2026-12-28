@@ -27,6 +27,6 @@ Update blocklists: download new lists with the current Veil's `scripts/build-lis
 - Tracker sockets are blocked in pages, but not when a background worker opens them.
 - Fingerprint changes do not reach background workers.
 - The engine only gets security fixes when Veil is rebuilt with a newer CEF. There is no automatic update.
-- Encrypted DNS (Quad9) is contacted even while Veil is idle. Nothing else is: `node test/run.js idle` checks this from the engine's own network log.
+- Even while idle, Veil contacts Quad9 (encrypted DNS) and asks GitHub for the newest version number: when it opens, then daily, or hourly if a check fails. You can turn the GitHub check off under Protection. Nothing else is contacted: `node test/run.js idle` checks this from the engine's own network log, shortly after Veil opens.
 - A proxy set by hand in Windows is used, but automatic proxy search is not, so a network that relies on it needs the proxy entered in Windows settings.
 - Software already running on this computer with your permissions can still read the screen or memory in other ways. The lock stops the usual ways AI tools and bots take over a browser.
