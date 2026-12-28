@@ -1,0 +1,21 @@
+VEIL
+A private browser for Windows 10 and 11 (64-bit) that forgets everything when you close it.
+
+START
+Extract the whole ZIP to a folder you own, such as Documents. Then open Veil.exe.
+Windows may say it protected your PC, because Veil is not signed by a registered company.
+If you trust where you got it, choose "More info", then "Run anyway".
+
+TWO VERSIONS IN ONE APP
+Veil holds a JavaScript version and a Rust version. To change over, open Protection (the shield)
+and press the Switch button. Your settings and bookmarks stay. Tabs, history and temporary
+downloads are erased.
+  JavaScript: plays nearly all videos. Used the first time you start Veil.
+  Rust:       many videos on news and social sites, and most live streams, do not play.
+
+REMOVE
+Close Veil and delete its folder. Everything Veil saves is in the "data" folder inside it.
+
+LIMITS
+Websites still see your IP address; only a VPN or Tor hides that.
+Veil does not update itself. Get a new release regularly, because old engines have known security holes.

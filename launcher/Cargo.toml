@@ -1,0 +1,10 @@
+[package]
+name = "veil-starter"
+version = "1.0.0"
+edition = "2024"
+
+[profile.release]
+opt-level = "s"
+strip = true
+panic = "abort"
+lto = true

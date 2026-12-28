@@ -1,0 +1,28 @@
+{
+  "name": "veil",
+  "productName": "Veil",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Private browser that forgets",
+  "main": "src/main.js",
+  "dependencies": {
+    "@ghostery/adblocker": "2.20.3",
+    "tldts": "7.6.10"
+  },
+  "devDependencies": {
+    "@electron/fuses": "2.1.3",
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2"
+  },
+  "scripts": {
+    "start": "electron .",
+    "lists": "node scripts/build-lists.js --update",
+    "package": "node scripts/package.js",
+    "test:tracking": "node test/run.js tracking",
+    "test:network": "node test/run.js network",
+    "test:storage": "node test/run.js storage",
+    "test:window": "node test/run.js window",
+    "test:lock": "node test/lock.js",
+    "test:restart": "node test/run.js restart"
+  }
+}

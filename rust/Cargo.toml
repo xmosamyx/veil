@@ -1,0 +1,30 @@
+[package]
+name = "veil"
+version = "2.0.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# Lets test/run.js drive the browser. Never part of the finished app.
+testing = []
+
+[dependencies]
+cef = { version = "=158.1.1", default-features = false, features = ["sandbox"] }
+veil-core = { path = "core" }
+serde_json = "1"
+base64 = "0.23"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_DataExchange", "Win32_System_Memory"] }
+
+[profile.dev]
+debug = 0
+[profile.dev.package.veil-core]
+opt-level = 2
+[profile.dev.package.adblock]
+opt-level = 2
+[profile.release]
+opt-level = 2
+debug = 0
+strip = true
+panic = "abort"
