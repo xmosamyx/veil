@@ -41,7 +41,7 @@
     <button type="button" id="home" class="icon" title="Home" aria-label="Home"><svg><use href="#i-home"/></svg></button>
     <div id="field">
       <svg id="lock" aria-hidden="true"><use href="#i-search"/></svg>
-      <input id="address" type="text" spellcheck="false" autocomplete="off" aria-label="Search or type an address" placeholder="Search privately or type an address">
+      <input id="address" type="text" role="combobox" aria-controls="suggest" aria-expanded="false" aria-autocomplete="list" spellcheck="false" autocomplete="off" aria-label="Search or type an address" placeholder="Search privately or type an address">
       <button type="button" id="star" class="icon" title="Bookmark (Ctrl+D)" aria-label="Bookmark this page" aria-pressed="false"><svg><use href="#i-star"/></svg></button>
     </div>
     <button type="button" class="icon panel-btn" data-panel="bookmarks" title="Bookmarks" aria-label="Bookmarks" aria-expanded="false"><svg><use href="#i-star"/></svg></button>
@@ -50,6 +50,7 @@
     <button type="button" class="panel-btn shield" data-panel="protection" title="Protection" aria-label="Protection" aria-expanded="false"><svg><use href="#i-shield"/></svg><span id="count">0</span></button>
     <button type="button" id="erase" class="icon danger" title="Erase everything (Ctrl+Shift+Delete)" aria-label="Erase everything now"><svg><use href="#i-trash"/></svg></button>
   </form>
+  <div id="suggest" role="listbox" aria-label="Search suggestions" hidden></div>
   <form id="find" hidden>
     <input id="find-text" type="text" aria-label="Find on this page" placeholder="Find on this page">
     <span id="find-count" aria-live="polite"></span>
@@ -65,7 +66,7 @@
       <svg class="mark" aria-hidden="true"><use href="#i-shield"/></svg>
       <h1>Veil</h1>
       <p>Nothing you do here is kept when you close.</p>
-      <form id="start-form"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="start-input" type="text" spellcheck="false" autocomplete="off" aria-label="Search or type an address" placeholder="Search privately or type an address"></form>
+      <form id="start-form"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="start-input" type="text" role="combobox" aria-controls="suggest" aria-expanded="false" aria-autocomplete="list" spellcheck="false" autocomplete="off" aria-label="Search or type an address" placeholder="Search privately or type an address"></form>
       <div id="start-links"></div>
     </section>
     <section id="error" hidden>

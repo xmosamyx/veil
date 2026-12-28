@@ -10,11 +10,11 @@ use zeroize::Zeroizing;
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub block_trackers: bool, pub https_only: bool, pub reduce_fingerprint: bool, pub encrypted_dns: bool,
-    pub block_devices: bool, pub block_screenshots: bool, pub search: String,
+    pub block_devices: bool, pub block_screenshots: bool, pub search: String, pub suggest: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { block_trackers: true, https_only: true, reduce_fingerprint: true, encrypted_dns: true, block_devices: true, block_screenshots: true, search: "duckduckgo".into() }
+        Self { block_trackers: true, https_only: true, reduce_fingerprint: true, encrypted_dns: true, block_devices: true, block_screenshots: true, search: "duckduckgo".into(), suggest: false }
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

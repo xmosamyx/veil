@@ -16,6 +16,34 @@ pub fn search_url(engine: &str, text: &str) -> String {
     format!("{base}{}", utf8_percent_encode(text, KEEP))
 }
 
+const SUGGEST: [(&str, &str); 3] = [
+    ("duckduckgo", "https://duckduckgo.com/ac/?type=list&q="),
+    ("startpage", "https://www.startpage.com/osuggestions?q="),
+    ("brave", "https://search.brave.com/api/suggest?q="),
+];
+/// Where to ask for suggestions. None for anything that does not look like a search: addresses,
+/// e-mail addresses and long codes are never sent.
+pub fn suggest_url(engine: &str, text: &str) -> Option<String> {
+    let s = text.trim();
+    let n = s.chars().count();
+    if !(2..=100).contains(&n) || s.contains(|c: char| c.is_control() || c == '@') || s.contains("://") { return None; }
+    if !s.contains(char::is_whitespace) && (n > 30 || s.contains(['.', ':', '/', '\\'])) { return None; }
+    let base = SUGGEST.iter().find(|(n, _)| *n == engine).unwrap_or(&SUGGEST[0]).1;
+    Some(format!("{base}{}", utf8_percent_encode(s, KEEP)))
+}
+/// Reads the answer, `["typed", ["one", "two"]]`. Anything unexpected gives no suggestions.
+pub fn suggestions(body: &[u8], typed: &str) -> Vec<String> {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else { return vec![] };
+    let mut out: Vec<String> = vec![];
+    for x in v[1].as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+        let hidden = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{ad}');
+        let x = if x.chars().count() <= 200 && !x.contains(hidden) { x.trim() } else { continue };
+        if !x.is_empty() && x != typed.trim() && !out.iter().any(|o| o == x) { out.push(x.into()); }
+        if out.len() == 6 { break; }
+    }
+    out
+}
+
 pub fn to_url(input: &str, engine: &str) -> Option<String> {
     let s: String = input.trim().chars().take(20_000).collect();
     if s.is_empty() {
@@ -50,6 +78,15 @@ pub fn to_url(input: &str, engine: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn suggestions_are_limited_to_searches() {
+        for s in ["otter f", "otter", "what is 2.5", "c++"] { assert!(suggest_url("brave", s).unwrap().starts_with("https://search.brave.com/api/suggest?q="), "{s}"); }
+        for s in ["", "a", "news.com", "news.com/a b://", "https://x", "localhost:80", "a/b", "me@news.com", "mail me@news.com", "a\nb c", "Zk3vP0q8Lm2Xw7Rt5Yb9Nc4Hd6Jf1Gs"] { assert_eq!(suggest_url("brave", s), None, "{s}"); }
+        assert_eq!(suggest_url("nonsense", " a&b c ").unwrap(), "https://duckduckgo.com/ac/?type=list&q=a%26b%20c");
+        assert_eq!(suggestions(br#"["ot",["otter","ot","otter",5,"  ","a\u202eb","x\ny","otters"]]"#, "ot"), ["otter", "otters"]);
+        assert_eq!(suggestions(br#"["o",["1","2","3","4","5","6","7"]]"#, "o").len(), 6);
+        for bad in [&b"<html>"[..], b"{}", b"[]", b"[1,{}]", b""] { assert!(suggestions(bad, "x").is_empty()); }
+    }
     #[test]
     fn tells_addresses_from_searches() {
         let to = |s| to_url(s, "duckduckgo").unwrap();

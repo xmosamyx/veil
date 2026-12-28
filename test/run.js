@@ -1,5 +1,5 @@
 'use strict';
-// Usage: node test/run.js <tracking|network|storage|window|restart>
+// Usage: node test/run.js <tracking|network|storage|window|suggest|restart>
 // Set VEIL_MAIN to app/resources/app.asar/src/main.js to test the packaged code.
 // Each group runs the real browser with its own throwaway data folder.
 const path = require('path');
@@ -64,7 +64,7 @@ const { app, desktopCapturer, dialog } = require('electron');
 const MAIN = process.env.VEIL_MAIN ? path.resolve(process.env.VEIL_MAIN) : path.join(__dirname, '../src/main.js');
 app.commandLine.appendSwitch('use-fake-device-for-media-stream'); // no real camera in tests
 const veil = require(MAIN);
-const group = process.argv.find((a) => ['tracking', 'network', 'storage', 'window', 'restart'].includes(a));
+const group = process.argv.find((a) => ['tracking', 'network', 'storage', 'window', 'suggest', 'restart'].includes(a));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
 const check = (name, ok, extra = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}${ok && !extra ? '' : `  ${typeof extra === 'string' ? extra : JSON.stringify(extra)}`}`); };
@@ -267,6 +267,63 @@ const groups = {
     check('erase button clears everything', veil.tabs.length === 1 && await ui(`!document.getElementById('message').hidden`));
     await shot('4-after-erase');
     check('no errors in the window', !errors.length, errors.join(' | '));
+  },
+
+  async suggest() {
+    const ui = (c) => veil.win.webContents.executeJavaScript(c, true);
+    const url = () => veil.active().url; const ready = () => !veil.active().loading; const pageTop = () => veil.active().view.getBounds().y;
+    const asks = [];
+    const engine = await serve((q, s) => {
+      const u = new URL(q.url, 'http://x'); const t = u.searchParams.get('q'); asks.push({ t, cookie: q.headers.cookie, referer: q.headers.referer, ua: q.headers['user-agent'] });
+      const answer = () => { s.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'me=1' }); s.end(JSON.stringify([t, [`${t} facts`, `${t} den`, '<img src=x onerror=alert(1)>', 5]])); };
+      if (t.includes('dropped') && asks.filter((x) => x.t === t).length === 1) return q.socket.destroy();
+      if (t.includes('slow')) setTimeout(answer, 3000); else answer();
+    });
+    const real = { ...veil.SUGGEST }; for (const k of Object.keys(real)) veil.SUGGEST[k] = `http://localhost:${engine}/?q=`;
+    await until(() => ui(`document.querySelectorAll('.tab').length`));
+    const type = async (id, text, how = 'insertText') => { await ui(`(()=>{const f=document.getElementById('${id}');f.focus();f.value=${JSON.stringify(text)};f.dispatchEvent(new InputEvent('input',{inputType:'${how}',bubbles:true}))})()`); await sleep(700); };
+    const key = (id, k) => ui(`document.getElementById('${id}').dispatchEvent(new KeyboardEvent('keydown',{key:'${k}',bubbles:true,cancelable:true}))`);
+    const shown = () => ui(`document.getElementById('suggest').hidden?[]:[...document.querySelectorAll('#suggest div')].map(x=>x.textContent)`);
+    const value = (id) => ui(`document.getElementById('${id}').value`);
+    await type('start-input', 'otter');
+    check('off at first: nothing is sent or shown', !asks.length && !(await shown()).length, asks);
+    check('and Veil refuses to ask even if told to directly', (await ui(`veil.send('suggest','otter')`)).length === 0 && !asks.length);
+    await ui(`document.querySelector('[data-panel=protection]').click()`); await sleep(300);
+    check('the switch says where typing goes', /as you type it/.test(await ui(`document.querySelector('label[for=s-suggest]').textContent`)) && /DuckDuckGo/.test(await ui(`document.querySelector('label[for=s-suggest]').textContent`)));
+    await ui(`document.getElementById('s-suggest').click()`); await sleep(1200);
+    await type('start-input', 'otter'); let list = await shown();
+    check('once on, suggestions appear', asks.length === 1 && asks[0].t === 'otter' && list[0] === 'otter facts' && list.length === 3, { asks, list });
+    check('answers are shown as plain text', await ui(`!document.querySelector('#suggest img')`));
+    await key('start-input', 'ArrowDown'); await key('start-input', 'ArrowDown');
+    check('arrow keys pick one', (await value('start-input')) === 'otter den' && await ui(`document.getElementById('start-input').getAttribute('aria-activedescendant')==='pick-1'`));
+    await key('start-input', 'Escape');
+    check('Escape brings back what was typed', (await value('start-input')) === 'otter' && !(await shown()).length);
+    await type('start-input', 'otter s');
+    check('sent without cookies, page address or Veil\'s name', asks.length === 2 && asks.every((a) => !a.cookie && !a.referer && !/veil|electron/i.test(a.ua)), asks);
+    const n = asks.length;
+    for (const t of ['news.com', 'https://bank.example/x y', 'me@news.com', 'localhost:8080', 'Zk3vP0q8Lm2Xw7Rt5Yb9Nc4Hd6Jf1Gs', 'a']) await type('start-input', t);
+    check('addresses, e-mail addresses and long codes are never sent', asks.length === n, asks.slice(n));
+    await type('start-input', 'my secret phrase', 'insertFromPaste');
+    check('pasted text is never sent', asks.length === n, asks.slice(n));
+    await type('start-input', 'otter'); await ui(`document.querySelector('#suggest div').click()`); await sleep(600);
+    check('clicking one searches for it', /duckduckgo\.com\/\?q=otter%20facts|duckduckgo\.com\/\?.*q=otter/.test((await url())), await url());
+    await until(ready, 20000); await sleep(300);
+    veil.win.focus(); veil.win.webContents.focus(); await sleep(300); const leave = async () => veil.active().view.webContents.focus(); // a click on the page
+    check('the window has the focus', await ui('document.hasFocus()'));
+    const before = await pageTop(); await type('address', 'otter f'); await sleep(300); const during = await pageTop();
+    check('over a page, the list makes room instead of hiding', (await shown()).length === 3 && during > before + 60, { before, during, list: await shown() });
+    await leave(); await sleep(500);
+    check('and the page goes back up when the user leaves the address bar', Math.abs((await pageTop()) - before) < 2 && !(await shown()).length, { focus: await ui('document.hasFocus()'), before, now: await pageTop() });
+    await type('address', 'slow otter'); await type('address', 'quick otter'); await sleep(3200); 
+    const late = (await shown())[0]; await type('address', 'dropped otter'); await sleep(600);
+    check('a dropped connection is tried again', (await shown())[0] === 'dropped otter facts', asks.slice(-3));
+    check('a late answer never replaces a newer one', late === 'quick otter facts', late);
+    await ui(`document.getElementById('s-suggest').click()`); await sleep(500); const m = asks.length; await type('address', 'otters');
+    check('switched off again: nothing is sent', asks.length === m, asks.slice(m));
+    Object.assign(veil.SUGGEST, real); veil.commands.setting({ name: 'suggest', value: true });
+    for (const search of Object.keys(real)) { veil.commands.setting({ name: 'search', value: search }); let got = []; for (let i = 0; i < 3 && !got.length; i++) got = await veil.commands.suggest('otter fa'); check(`${search} really answers`, got.length > 0 && got.length <= 6, got); }
+    for (const k of Object.keys(real)) veil.SUGGEST[k] = `http://localhost:${engine}/?q=`;
+    veil.commands.suggest('slow close'); await sleep(200); // Veil closes while this is still waiting
   },
 
   async restart() {

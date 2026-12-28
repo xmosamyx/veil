@@ -13,6 +13,11 @@ downloads are erased.
   JavaScript: plays nearly all videos. Used the first time you start Veil.
   Rust:       many videos on news and social sites, and most live streams, do not play.
 
+SEARCH SUGGESTIONS
+Off until you turn them on: open Protection and tick "Search suggestions". While on, what you type in
+the address bar goes to your chosen search engine as you type it. Addresses, e-mail addresses, long
+codes and pasted text are never sent.
+
 REMOVE
 Close Veil and delete its folder. Everything Veil saves is in the "data" folder inside it.
 

@@ -10,6 +10,10 @@ A private browser for Windows 10 and 11 (64-bit) that forgets everything when yo
 
 Download the ZIP from Releases, extract all of it, and open `Veil.exe`. Windows may warn you, because Veil is not signed by a registered company.
 
+## Search suggestions
+
+Off until you turn them on under **Protection**. While on, what you type in the address bar goes to your chosen search engine as you type it, without cookies. Addresses, e-mail addresses, long codes and pasted text are never sent.
+
 ## Two versions in one app
 
 Open **Protection** (the shield) and press **Switch** to change between them. Settings and bookmarks stay; the session is erased.
@@ -38,7 +42,7 @@ Open **Protection** (the shield) and press **Switch** to change between them. Se
 - `npm start`: run the JavaScript version from source
 - `npm run lists`: download fresh blocklists
 - `npm run package`: build only the JavaScript version into `app` (close Veil first)
-- `npm run test:tracking`, `test:network`, `test:storage`, `test:window`, `test:lock`
+- `npm run test:tracking`, `test:network`, `test:storage`, `test:window`, `test:suggest`, `test:lock`
 
 ## Updating the engine
 

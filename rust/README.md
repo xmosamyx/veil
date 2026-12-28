@@ -15,7 +15,7 @@ The same browser as the current Veil, written in Rust around Chromium 158 (throu
 ## Check
 
     (cd core && cargo test)
-    node test/run.js <tracking|network|dns|storage|window|restart|idle>
+    node test/run.js <tracking|network|dns|storage|window|suggest|restart|idle>
     node test/lock.js
 
 Update blocklists: download new lists with the current Veil's `scripts/build-lists.js --update`, then

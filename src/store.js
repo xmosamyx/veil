@@ -10,7 +10,7 @@ const { safeStorage } = require('electron');
 const DEFAULTS = {
   settings: {
     blockTrackers: true, httpsOnly: true, reduceFingerprint: true, encryptedDns: true,
-    blockDevices: true, blockScreenshots: true, search: 'duckduckgo',
+    blockDevices: true, blockScreenshots: true, search: 'duckduckgo', suggest: false,
   },
   bookmarks: [],
 };

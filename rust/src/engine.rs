@@ -23,7 +23,8 @@ impl AddList for String { fn add_list(self, more: &str) -> String { if more.is_e
 
 // ---- Running code on the engine's main thread --------------------------------
 type Job = Arc<Mutex<Option<Box<dyn FnOnce()>>>>;
-wrap_task! { struct Run { job: Job } impl Task { fn execute(&self) { let j = self.job.lock().unwrap().take(); if let Some(j) = j { j() } } } }
+wrap_task! { struct Run { job: Job } impl Task { fn execute(&self) { let j = self.job.lock().unwrap().take(); if let Some(j) = j && app::running() { j() } } } }
+// The engine still empties its queue while it shuts down. By then Veil has let go of its state, so nothing runs.
 /// From any thread.
 pub fn ui(f: impl FnOnce() + Send + 'static) { post_task(ThreadId::UI, Some(&mut Run::new(Arc::new(Mutex::new(Some(Box::new(f))))))); }
 /// Only from the main thread.

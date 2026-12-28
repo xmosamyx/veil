@@ -21,12 +21,13 @@ pub struct Download { pub id: String, pub engine_id: u32, pub name: String, pub 
 pub struct Visit { url: String, title: String, at: u64 }
 pub struct App {
     pub hwnd: HWND, pub ui: Option<Browser>, ui_hwnd: HWND, pub tabs: Vec<Tab>, pub active: i32, next: i32, bounds: [i32; 4],
-    pub session: Option<RequestContext>, session_ready: bool, pub epoch: u32, seed: String,
+    pub session: Option<RequestContext>, pub asker: Option<RequestContext>, pub asking: Option<Urlrequest>, pub asked: u32, session_ready: bool, pub epoch: u32, seed: String,
     pub vault: Vault, pub files: TempFiles, pub downloads: Vec<Download>, pub history: Vec<Visit>,
     fullscreen: i32, placement: Option<win::Placement>, pushing: bool, closing: bool, alive: HashSet<i32>, pub leftovers: bool,
 }
 thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
 pub fn with<R>(f: impl FnOnce(&mut App) -> R) -> R { APP.with(|a| f(a.borrow_mut().as_mut().expect("started"))) }
+pub fn running() -> bool { try_with(|_| ()).is_some() }
 fn try_with<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> { APP.with(|a| a.try_borrow_mut().ok().and_then(|mut a| a.as_mut().map(f))) }
 
 impl App {
@@ -42,7 +43,7 @@ pub fn start(data: &Path) -> std::io::Result<bool> {
     let hwnd = win::create(data);
     win::hide_from_capture(hwnd, vault.data.settings.block_screenshots);
     APP.with(|a| *a.borrow_mut() = Some(App {
-        hwnd, ui: None, ui_hwnd: std::ptr::null_mut(), tabs: vec![], active: 0, next: 1, bounds: [0, 84, 800, 600], session: None, session_ready: false, epoch: 0,
+        hwnd, ui: None, ui_hwnd: std::ptr::null_mut(), tabs: vec![], active: 0, next: 1, bounds: [0, 84, 800, 600], session: None, asker: None, asking: None, asked: 0, session_ready: false, epoch: 0,
         seed: String::new(), vault, files, downloads: vec![], history: vec![], fullscreen: 0, placement: None, pushing: false, closing: false, alive: HashSet::new(), leftovers: false,
     }));
     Ok(clean)
@@ -92,11 +93,12 @@ pub fn browser_gone(id: i32) {
 }
 /// Lets go of everything the engine owns and deletes temporary files.
 pub fn stop() -> bool {
+    if let Some(r) = try_with(|a| a.asking.take()).flatten() { r.cancel(); }
     let Some(mut a) = APP.with(|a| a.borrow_mut().take()) else { return true };
     #[cfg(feature = "testing")]
     crate::driver::let_go();
     let clean = a.files.wipe();
-    a.tabs.clear(); a.ui = None; a.session = None;
+    a.tabs.clear(); a.ui = None; a.session = None; a.asker = None;
     win::destroy(a.hwnd);
     clean
 }
@@ -108,8 +110,15 @@ fn new_session() {
     { let mut s = SHARED.write().unwrap(); s.insecure.clear(); s.pages.clear(); }
     let c = engine::new_session(epoch);
     with(|a| a.session = c);
+    renew_asker();
 }
-pub fn session_ready(epoch: u32) { with(|a| if a.epoch == epoch { a.session_ready = true; }); }
+/// Suggestions are asked for apart from the pages, without cookies, and only while the user wants them.
+pub fn renew_asker() {
+    let (old, _, on) = with(|a| { a.asked += 1; (a.asking.take(), a.asker.take(), a.vault.data.settings.suggest) });
+    if let Some(r) = old { r.cancel(); }
+    if on { let c = engine::new_session(0); with(|a| a.asker = c); }
+}
+pub fn session_ready(epoch: u32) { if running() { with(|a| if a.epoch == epoch { a.session_ready = true; }); } }
 
 pub fn erase(done: impl FnOnce(&'static str) + 'static) {
     let (old, tabs, downloads) = with(|a| (a.session.take(), std::mem::take(&mut a.tabs), std::mem::take(&mut a.downloads)));

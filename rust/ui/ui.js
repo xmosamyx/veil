@@ -127,24 +127,27 @@ const TOGGLES = [
   ['blockDevices', 'Block camera, mic, location', ''],
   ['blockScreenshots', 'Block screenshots', 'Hides this window from capture tools'],
 ];
+const SEARCHES = [['duckduckgo', 'DuckDuckGo'], ['startpage', 'Startpage'], ['brave', 'Brave Search']];
 const size = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
 
 const PANELS = {
   protection: ['Protection', () => {
     const s = state.settings;
     const n = tab().blocked;
-    const rows = TOGGLES.map(([key, label, hint]) => {
+    const toggle = ([key, label, hint]) => {
       const box = el('input', { type: 'checkbox', id: `s-${key}`, checked: s[key], onchange: (e) => send('setting', { name: key, value: e.target.checked }) });
       return el('div', { className: 'row' }, el('label', { htmlFor: `s-${key}` }, label, ...(hint ? [el('small', { textContent: hint })] : [])), box);
-    });
+    };
+    const rows = TOGGLES.map(toggle);
     const pick = el('select', { id: 's-search', onchange: (e) => send('setting', { name: 'search', value: e.target.value }) },
-      ...[['duckduckgo', 'DuckDuckGo'], ['startpage', 'Startpage'], ['brave', 'Brave Search']].map(([value, textContent]) => el('option', { value, textContent, selected: s.search === value })));
+      ...SEARCHES.map(([value, textContent]) => el('option', { value, textContent, selected: s.search === value })));
     return [
       el('p', { className: 'note', textContent: `${n} ${n === 1 ? 'tracker' : 'trackers'} blocked on this page.` }),
       ...rows,
       el('div', { className: 'row' }, el('div', { className: 'what', textContent: 'Block third-party cookies' }), el('span', { className: 'fixed', textContent: 'Always on' })),
       el('div', { className: 'row' }, el('div', { className: 'what' }, 'AI and bot lock', el('small', { textContent: 'Remote control is switched off' })), el('span', { className: 'fixed', textContent: 'Always on' })),
       el('div', { className: 'row' }, el('label', { htmlFor: 's-search', textContent: 'Search with' }), pick),
+      toggle(['suggest', 'Search suggestions', `Sends what you type to ${SEARCHES.find(([n]) => n === s.search)[1]} as you type it`]),
       ...engineRow(),
       eraseButton(),
     ];
@@ -239,6 +242,60 @@ for (const [id, cmd] of [['new-tab', 'newTab'], ['back', 'back'], ['forward', 'f
 $('reload').onclick = () => send(tab().loading ? 'stop' : 'reload');
 document.querySelectorAll('.panel-btn').forEach((b) => { b.onclick = () => { sure = false; panel = panel === b.dataset.panel ? '' : b.dataset.panel; drawPanel(true); }; });
 $('panel-close').onclick = () => { panel = ''; drawPanel(); };
+
+// ---- Search suggestions ------------------------------------------------------
+// Off unless the user turns it on. The rules for what may be sent are checked again outside this window.
+const FIELDS = { address: 'bar', 'start-input': 'start-form' };
+let picks = [];
+let pick = -1;
+let typed = '';
+let asked = 0;
+let askTimer;
+function closeSuggest() {
+  clearTimeout(askTimer);
+  asked++; picks = []; pick = -1;
+  $('suggest').hidden = true;
+  $('suggest').replaceChildren();
+  for (const id of Object.keys(FIELDS)) { $(id).setAttribute('aria-expanded', 'false'); $(id).removeAttribute('aria-activedescendant'); }
+}
+function showSuggest(field, list) {
+  picks = list; pick = -1;
+  $(FIELDS[field.id]).after($('suggest')); // in the flow, because web pages draw on top of this window
+  $('suggest').replaceChildren(...list.map((t, i) => {
+    const row = el('div', { id: `pick-${i}`, role: 'option', title: t, onmousedown: (e) => e.preventDefault(), onclick: () => { closeSuggest(); field.value = t; $(FIELDS[field.id]).requestSubmit(); } }, icon('search'), el('span', { textContent: t }));
+    row.setAttribute('aria-selected', 'false');
+    return row;
+  }));
+  $('suggest').hidden = false;
+  field.setAttribute('aria-expanded', 'true');
+}
+for (const [id, form] of Object.entries(FIELDS)) {
+  const f = $(id);
+  f.addEventListener('input', (e) => {
+    closeSuggest();
+    typed = f.value;
+    // Pasted text is never sent: it may be a password or a private link.
+    if (!state?.settings.suggest || /^insertFrom(Paste|Drop|Yank)/.test(e.inputType)) return;
+    const n = asked;
+    askTimer = setTimeout(async () => {
+      const list = await veil.send('suggest', typed).catch(() => []);
+      if (n === asked && document.activeElement === f && Array.isArray(list) && list.length) showSuggest(f, list);
+    }, 200);
+  });
+  f.addEventListener('keydown', (e) => {
+    if (!picks.length) return;
+    if (e.key === 'Escape') { e.stopImmediatePropagation(); f.value = typed; closeSuggest(); return; }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    pick = ((pick + 1 + step + picks.length + 1) % (picks.length + 1)) - 1; // -1 is what the user typed
+    f.value = pick < 0 ? typed : picks[pick];
+    [...$('suggest').children].forEach((r, i) => r.setAttribute('aria-selected', i === pick));
+    if (pick < 0) f.removeAttribute('aria-activedescendant'); else f.setAttribute('aria-activedescendant', `pick-${pick}`);
+  }, true);
+  f.addEventListener('blur', closeSuggest);
+  $(form).addEventListener('submit', closeSuggest);
+}
 
 const closeFind = () => { $('find').hidden = true; $('find-count').textContent = ''; send('find', { text: '' }); };
 $('find').onsubmit = (e) => { e.preventDefault(); send('find', { text: $('find-text').value, next: true }); };

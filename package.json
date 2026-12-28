@@ -1,7 +1,7 @@
 {
   "name": "veil",
   "productName": "Veil",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Private browser that forgets",
   "main": "src/main.js",
@@ -22,6 +22,7 @@
     "test:network": "node test/run.js network",
     "test:storage": "node test/run.js storage",
     "test:window": "node test/run.js window",
+    "test:suggest": "node test/run.js suggest",
     "test:lock": "node test/lock.js",
     "test:restart": "node test/run.js restart"
   }

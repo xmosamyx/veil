@@ -48,12 +48,17 @@ const SEARCH = {
   startpage: 'https://www.startpage.com/sp/search?query=',
   brave: 'https://search.brave.com/search?q=',
 };
+const SUGGEST = {
+  duckduckgo: 'https://duckduckgo.com/ac/?type=list&q=',
+  startpage: 'https://www.startpage.com/osuggestions?q=',
+  brave: 'https://search.brave.com/api/suggest?q=',
+};
 const RISKY = /\.(exe|msi|msix|appx|bat|cmd|com|scr|pif|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|cpl|msc|reg|lnk|url|jar|iso|img|vhdx?|application|appref-ms|chm|dll|sct|settingcontent-ms|docm|xlsm|pptm)$/i;
 const UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome.split('.')[0]}.0.0.0 Safari/537.36`;
 
 const SWITCH = 77; // tells the starter to open the other version
 let switching = false;
-let win, vault, files, ses, seed, fpScript;
+let win, vault, files, ses, seed, fpScript, asker, asking;
 let tabs = [];
 let activeId = 0;
 let nextId = 1;
@@ -117,6 +122,10 @@ function newSession() {
   insecure = new Set();
   history = [];
   ses.setUserAgent(UA, 'en-US,en');
+  // Suggestions are asked for apart from the pages, without cookies.
+  asking?.abort();
+  asker = session.fromPartition(`veil-ask-${crypto.randomUUID()}`);
+  asker.setUserAgent(UA, 'en-US,en');
   ses.setSpellCheckerEnabled(false); // otherwise it downloads dictionaries
   applyFingerprint();
   protect.install(ses, {
@@ -290,6 +299,38 @@ function toUrl(input) {
   return search();
 }
 
+/** Only things that look like a search may be sent: no addresses, e-mail addresses or long codes. */
+function maySuggest(s) {
+  if (s.length < 2 || s.length > 100 || /[\u0000-\u001f\u007f]|:\/\/|@/.test(s)) return false;
+  return /\s/.test(s) || (s.length <= 30 && !/[.:/\\]/.test(s));
+}
+async function suggest(text) {
+  asking?.abort();
+  const q = String(text).trim();
+  if (!settings().suggest || !maySuggest(q)) return [];
+  const a = asking = new AbortController();
+  const timer = setTimeout(() => a.abort(), 4000);
+  try {
+    const ask = () => asker.fetch((SUGGEST[settings().search] || SUGGEST.duckduckgo) + encodeURIComponent(q), {
+      credentials: 'omit', cache: 'no-store', redirect: 'error', signal: a.signal,
+    });
+    // An encrypted DNS lookup now and then fails on a new connection, so try once more.
+    const r = await ask().catch(async () => {
+      await new Promise((ok) => setTimeout(ok, 250));
+      if (a.signal.aborted || !settings().suggest) throw new Error('stopped');
+      return ask();
+    });
+    const body = r.ok ? await r.text() : '';
+    if (body.length > 65536) return [];
+    return cleanSuggestions(JSON.parse(body)?.[1], q);
+  } catch { return []; } finally { clearTimeout(timer); }
+}
+function cleanSuggestions(list, q) {
+  if (!Array.isArray(list)) return [];
+  const ok = list.filter((x) => typeof x === 'string' && x.length <= 200 && !/[\p{Cc}\p{Cf}]/u.test(x)).map((x) => x.trim());
+  return [...new Set(ok)].filter((x) => x && x !== q).slice(0, 6);
+}
+
 function closeTab(id) {
   const i = tabs.findIndex((t) => t.id === id);
   if (i < 0) return;
@@ -413,6 +454,7 @@ const commands = {
     if (name === 'search' && !(value in SEARCH)) return;
     s[name] = value;
     vault.save();
+    if (name === 'suggest') asking?.abort();
     if (name === 'encryptedDns') applyDns();
     if (name === 'reduceFingerprint') applyFingerprint();
     if (name === 'blockScreenshots') win.setContentProtection(value);
@@ -441,6 +483,7 @@ const commands = {
     const f = files.list.find((x) => x.id === id);
     if (f) { f.item?.cancel(); files.remove(f); push(); }
   },
+  suggest: (text) => suggest(text),
   erase: () => erase(),
   switchEngine: () => { if (process.env.VEIL_STARTER) { switching = true; setImmediate(() => win.close()); } },
 };
@@ -511,7 +554,7 @@ started.catch((e) => { dialog.showErrorBox('Veil could not start', String(e?.mes
 
 // Used only by test/; the packaged app has no way to reach this.
 module.exports = {
-  started, commands, erase, createTab, go, toUrl,
+  started, commands, erase, createTab, go, toUrl, maySuggest, SUGGEST,
   get win() { return win; }, get tabs() { return tabs; }, get ses() { return ses; }, get files() { return files; },
   get vault() { return vault; }, active, snapshot,
 };

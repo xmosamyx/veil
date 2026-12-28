@@ -2,7 +2,7 @@
 use crate::{app::{self, with}, engine::{self, SHARED, later}, win};
 use cef::*;
 use serde_json::{Value as Json, json};
-use std::{path::PathBuf, sync::atomic::{AtomicBool, Ordering}};
+use std::{path::PathBuf, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
 use veil_core::{address, store::risky};
 
 /// The user asked for the other version. Only the starter can open it.
@@ -71,6 +71,7 @@ pub fn run(name: &str, arg: Json, reply: Reply) {
             if let Some(d) = d { app::cancel(&d); d.locker.discard(&d.id); }
             app::push();
         }
+        "suggest" => return suggest(text(), reply),
         "erase" => return app::erase(move |m| reply.send(true, json!(m))),
         "minimize" => win::minimize(with(|a| a.hwnd)),
         "maximize" => win::toggle_maximize(with(|a| a.hwnd)),
@@ -87,7 +88,7 @@ fn setting(name: &str, value: &Json) {
         let s = &mut a.vault.data.settings;
         let flag = match name {
             "blockTrackers" => &mut s.block_trackers, "httpsOnly" => &mut s.https_only, "reduceFingerprint" => &mut s.reduce_fingerprint,
-            "encryptedDns" => &mut s.encrypted_dns, "blockDevices" => &mut s.block_devices, "blockScreenshots" => &mut s.block_screenshots,
+            "encryptedDns" => &mut s.encrypted_dns, "blockDevices" => &mut s.block_devices, "blockScreenshots" => &mut s.block_screenshots, "suggest" => &mut s.suggest,
             "search" => {
                 let Some((n, _)) = address::ENGINES.iter().find(|(n, _)| value == n) else { return false };
                 s.search = n.to_string();
@@ -104,9 +105,60 @@ fn setting(name: &str, value: &Json) {
     if !known { return; }
     let (choices, hwnd) = with(|a| (a.vault.data.settings.clone(), a.hwnd));
     SHARED.write().unwrap().choices = choices.clone();
+    if name == "suggest" { app::renew_asker(); }
     if name == "encryptedDns" { engine::apply_dns(); }
     if name == "blockScreenshots" { win::hide_from_capture(hwnd, choices.block_screenshots); }
     app::push();
+}
+
+// ---- Search suggestions ---------------------------------------------------------
+fn suggest(typed: &str, reply: Reply) {
+    let (old, n, s) = with(|a| { a.asked += 1; (a.asking.take(), a.asked, a.vault.data.settings.clone()) });
+    if let Some(r) = old { r.cancel(); }
+    let Some(url) = s.suggest.then(|| address::suggest_url(&s.search, typed)).flatten() else { return reply.send(true, json!([])) };
+    #[cfg(feature = "testing")]
+    let url = match std::env::var("VEIL_TEST_SUGGEST") { Ok(to) => format!("{to}{}", url.split_once("q=").unwrap().1), Err(_) => url };
+    ask(Question { n, url, typed: typed.into(), reply }, true);
+    later(4000, move || {
+        if !app::running() { return; }
+        if let Some(r) = with(|a| if a.asked == n { a.asking.take() } else { None }) { r.cancel(); } // no effect once finished
+    });
+}
+#[derive(Clone)]
+struct Question { n: u32, url: String, typed: String, reply: Reply }
+fn ask(q: Question, again: bool) {
+    let none = || q.reply.send(true, json!([]));
+    // Something newer was typed, or suggestions were switched off or erased meanwhile.
+    let Some(mut asker) = with(|a| if a.asked == q.n { a.asker.clone() } else { None }) else { return none() };
+    let Some(mut r) = request_create() else { return none() };
+    r.set_url(Some(&q.url.as_str().into()));
+    use sys::cef_urlrequest_flags_t as F;
+    r.set_flags((F::UR_FLAG_DISABLE_CACHE.0 | F::UR_FLAG_STOP_ON_REDIRECT.0 | F::UR_FLAG_NO_RETRY_ON_5XX.0) as _);
+    let made = urlrequest_create(Some(&mut r), Some(&mut Answer::new(q.clone(), again, Arc::default())), Some(&mut asker));
+    if made.is_none() { return none(); }
+    with(|a| a.asking = made);
+}
+wrap_urlrequest_client! {
+    struct Answer { q: Question, again: bool, body: Arc<Mutex<Vec<u8>>> }
+    impl UrlrequestClient {
+        fn on_download_data(&self, r: Option<&mut Urlrequest>, data: *const u8, n: usize) {
+            let mut b = self.body.lock().unwrap();
+            if b.len() + n > 65536 { b.clear(); drop(b); if let Some(r) = r { r.cancel(); } return; }
+            if n > 0 { b.extend_from_slice(unsafe { std::slice::from_raw_parts(data, n) }); }
+        }
+        fn on_request_complete(&self, r: Option<&mut Urlrequest>) {
+            if !app::running() { return; }
+            let Some(r) = r else { return self.q.reply.send(true, json!([])) };
+            let status = r.request_status();
+            // An encrypted DNS lookup now and then fails on a new connection, so try once more.
+            if self.again && status == UrlrequestStatus::FAILED {
+                let q = self.q.clone();
+                return later(250, move || if app::running() { ask(q, false) });
+            }
+            let ok = status == UrlrequestStatus::SUCCESS && r.response().is_some_and(|a| a.status() == 200);
+            self.q.reply.send(true, json!(if ok { address::suggestions(&self.body.lock().unwrap(), &self.q.typed) } else { vec![] }));
+        }
+    }
 }
 
 fn sealed(id: &str) -> Option<(veil_core::store::Locker, String)> { with(|a| a.downloads.iter().find(|d| d.id == id && d.state == "encrypted").map(|d| (d.locker.clone(), d.name.clone()))) }

@@ -60,6 +60,12 @@ header { background: var(--strip); }
 #star[aria-pressed=true] svg { fill: currentColor; }
 .panel-btn[aria-expanded=true] { background: var(--hover); }
 .shield { display: flex; align-items: center; gap: 6px; border: 0; padding: 0 9px; color: var(--safe); font-variant-numeric: tabular-nums; }
+#suggest { padding: 4px 10px 8px; background: var(--raised); border-bottom: 1px solid var(--line); }
+#start-form + #suggest { width: min(560px, 100%); margin-top: 6px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; text-align: left; }
+#suggest div { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 7px; }
+#suggest svg { width: 15px; height: 15px; color: var(--soft); }
+#suggest span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#suggest div:hover, #suggest [aria-selected=true] { background: var(--hover); }
 #find { display: flex; align-items: center; justify-content: end; gap: 8px; height: 44px; padding: 0 10px; background: var(--raised); border-bottom: 1px solid var(--line); }
 #find input { width: 240px; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; }
 #find-count { color: var(--soft); min-width: 60px; }

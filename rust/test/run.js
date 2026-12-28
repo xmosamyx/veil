@@ -1,5 +1,5 @@
 'use strict';
-// Usage: node test/run.js <tracking|network|dns|storage|window|restart|idle>
+// Usage: node test/run.js <tracking|network|dns|storage|window|suggest|restart|idle>
 // Drives a real Veil built with the "testing" feature, each time with its own throwaway data folder.
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
@@ -318,7 +318,71 @@ const groups = {
     check('no errors in the window', !v.console.length, v.console);
   },
 
+  async suggest() {
+    const ui = (c) => v.ui(c);
+    const url = async () => (await v.active()).url; const ready = async () => !(await v.active()).loading; const pageTop = async () => { const s = await v.state(); return s.test.rects[s.tabs.findIndex((t) => t.id === s.activeId)][1]; };
+    const asks = [];
+    const engine = await serve((q, s) => {
+      const u = new URL(q.url, 'http://x'); const t = u.searchParams.get('q'); asks.push({ t, cookie: q.headers.cookie, referer: q.headers.referer, ua: q.headers['user-agent'] });
+      const answer = () => { s.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'me=1' }); s.end(JSON.stringify([t, [`${t} facts`, `${t} den`, '<img src=x onerror=alert(1)>', 5]])); };
+      if (t.includes('dropped') && asks.filter((x) => x.t === t).length === 1) return q.socket.destroy();
+      if (t.includes('slow')) setTimeout(answer, 3000); else answer();
+    });
+    v = await new Veil({ VEIL_TEST_SUGGEST: `http://localhost:${engine}/?q=` }).started();
+    const type = async (id, text, how = 'insertText') => { await ui(`(()=>{const f=document.getElementById('${id}');f.focus();f.value=${JSON.stringify(text)};f.dispatchEvent(new InputEvent('input',{inputType:'${how}',bubbles:true}))})()`); await sleep(700); };
+    const key = (id, k) => ui(`document.getElementById('${id}').dispatchEvent(new KeyboardEvent('keydown',{key:'${k}',bubbles:true,cancelable:true}))`);
+    const shown = () => ui(`document.getElementById('suggest').hidden?[]:[...document.querySelectorAll('#suggest div')].map(x=>x.textContent)`);
+    const value = (id) => ui(`document.getElementById('${id}').value`);
+    await type('start-input', 'otter');
+    check('off at first: nothing is sent or shown', !asks.length && !(await shown()).length, asks);
+    check('and Veil refuses to ask even if told to directly', (await ui(`veil.send('suggest','otter')`)).length === 0 && !asks.length);
+    await ui(`document.querySelector('[data-panel=protection]').click()`); await sleep(300);
+    check('the switch says where typing goes', /as you type it/.test(await ui(`document.querySelector('label[for=s-suggest]').textContent`)) && /DuckDuckGo/.test(await ui(`document.querySelector('label[for=s-suggest]').textContent`)));
+    await ui(`document.getElementById('s-suggest').click()`); await sleep(1200);
+    await type('start-input', 'otter'); let list = await shown();
+    check('once on, suggestions appear', asks.length === 1 && asks[0].t === 'otter' && list[0] === 'otter facts' && list.length === 3, { asks, list });
+    check('answers are shown as plain text', await ui(`!document.querySelector('#suggest img')`));
+    await key('start-input', 'ArrowDown'); await key('start-input', 'ArrowDown');
+    check('arrow keys pick one', (await value('start-input')) === 'otter den' && await ui(`document.getElementById('start-input').getAttribute('aria-activedescendant')==='pick-1'`));
+    await key('start-input', 'Escape');
+    check('Escape brings back what was typed', (await value('start-input')) === 'otter' && !(await shown()).length);
+    await type('start-input', 'otter s');
+    check('sent without cookies, page address or Veil\'s name', asks.length === 2 && asks.every((a) => !a.cookie && !a.referer && !/veil|electron/i.test(a.ua)), asks);
+    const n = asks.length;
+    for (const t of ['news.com', 'https://bank.example/x y', 'me@news.com', 'localhost:8080', 'Zk3vP0q8Lm2Xw7Rt5Yb9Nc4Hd6Jf1Gs', 'a']) await type('start-input', t);
+    check('addresses, e-mail addresses and long codes are never sent', asks.length === n, asks.slice(n));
+    await type('start-input', 'my secret phrase', 'insertFromPaste');
+    check('pasted text is never sent', asks.length === n, asks.slice(n));
+    await type('start-input', 'otter'); await ui(`document.querySelector('#suggest div').click()`); await sleep(600);
+    check('clicking one searches for it', /duckduckgo\.com\/\?q=otter%20facts|duckduckgo\.com\/\?.*q=otter/.test((await url())), await url());
+    await until(ready, 20000); await sleep(300);
+    await v.cdp('ui', 'Emulation.setFocusEmulationEnabled', { enabled: true }); const leave = () => ui(`document.getElementById('address').blur()`);
+    check('the window has the focus', await ui('document.hasFocus()'));
+    const before = await pageTop(); await type('address', 'otter f'); await sleep(300); const during = await pageTop();
+    check('over a page, the list makes room instead of hiding', (await shown()).length === 3 && during > before + 60, { before, during, list: await shown() });
+    await leave(); await sleep(500);
+    check('and the page goes back up when the user leaves the address bar', Math.abs((await pageTop()) - before) < 2 && !(await shown()).length, { focus: await ui('document.hasFocus()'), before, now: await pageTop() });
+    await type('address', 'slow otter'); await type('address', 'quick otter'); await sleep(3200); 
+    const late = (await shown())[0]; await type('address', 'dropped otter'); await sleep(600);
+    check('a dropped connection is tried again', (await shown())[0] === 'dropped otter facts', asks.slice(-3));
+    check('a late answer never replaces a newer one', late === 'quick otter facts', late);
+    await ui(`document.getElementById('s-suggest').click()`); await sleep(500); const m = asks.length; await type('address', 'otters');
+    check('switched off again: nothing is sent', asks.length === m, asks.slice(m));
+    await v.command('setting', { name: 'suggest', value: true }); await sleep(1000);
+    v.command('suggest', 'slow close').catch(() => {}); await sleep(300);
+    check('closes cleanly while an answer is still on its way', (await v.close()) === 0, String(v.code));
+    v = await new Veil().started(); await sleep(800);
+    check('the choice is remembered', (await v.state()).settings.suggest === true);
+    for (const search of ['duckduckgo', 'startpage', 'brave']) { await v.command('setting', { name: 'search', value: search }); let got = []; for (let i = 0; i < 3 && !got.length; i++) got = await v.command('suggest', 'otter fa'); check(`${search} really answers`, got.length > 0 && got.length <= 6, got); }
+    check('every engine setting was accepted', !(await v.state()).test.refused.length, (await v.state()).test.refused);
+  },
+
   async restart() {
+    // A page that is still having trackers blocked must not crash Veil while it closes.
+    const busy = await serve((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<script>setInterval(()=>{for(let i=0;i<20;i++)fetch("https://www.google-analytics.com/a.js?"+Math.random(),{mode:"no-cors"}).catch(()=>{});document.title=Math.random()},4)</script>'); });
+    const codes = [];
+    for (let i = 0; i < 4; i++) { v = await new Veil().started(); await v.open(`http://localhost:${busy}/`); await sleep(500); codes.push(await v.close()); }
+    check('closes cleanly from a page that keeps being blocked', codes.every((c) => c === 0), codes);
     v = await new Veil().started();
     await v.open('https://example.com/'); await v.command('bookmark');
     await v.command('setting', { name: 'search', value: 'brave' });
