@@ -1,7 +1,8 @@
 {
   "name": "veil",
   "productName": "Veil",
-  "version": "1.2.0",
+  "version": "1.2.1",
+  "license": "MPL-2.0",
   "private": true,
   "description": "Private browser that forgets",
   "main": "src/main.js",
@@ -25,6 +26,7 @@
     "test:suggest": "node test/run.js suggest",
     "test:update": "node test/run.js update",
     "test:lock": "node test/lock.js",
-    "test:restart": "node test/run.js restart"
+    "test:restart": "node test/run.js restart",
+    "test:idle": "node test/run.js idle"
   }
 }

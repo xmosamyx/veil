@@ -2,6 +2,7 @@
 name = "veil-core"
 version = "2.0.0"
 edition = "2024"
+license = "MPL-2.0"
 
 [dependencies]
 adblock = { version = "=0.14.0", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }

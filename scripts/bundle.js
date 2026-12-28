@@ -37,15 +37,25 @@ fs.writeFileSync(path.join(out, 'Veil.exe'), Buffer.from(exe.generate()));
 
 // Licences of everything inside.
 const parts = [];
+// Some packages, and the engine itself, come without their licence text. Those are kept in scripts/licences.
+const kept = { cef: 'cef-rs', 'cef-dll-sys': 'cef-rs', 'download-cef': 'cef-rs', flatbuffers: 'flatbuffers', seahash: 'seahash' };
+const spare = (name) => fs.readFileSync(path.join(root, 'scripts', 'licences', `${name}.txt`), 'utf8').trim();
 const texts = (dir) => fs.readdirSync(dir).filter((f) => /^(licen[cs]e|copying|notice|unlicense)/i.test(f) && fs.statSync(path.join(dir, f)).isFile()).map((f) => fs.readFileSync(path.join(dir, f), 'utf8').trim());
-const add = (name, licence, dir) => parts.push(`${'='.repeat(78)}\n${name}\nLicence: ${licence || 'see text'}\n\n${texts(dir).join('\n\n') || '(no licence file in the package)'}\n`);
+const add = (name, licence, text) => {
+  if (!text) throw new Error(`No licence text for ${name}. Put one in scripts/licences.`);
+  parts.push(`${'='.repeat(78)}\n${name}\nLicence: ${licence || 'see text'}\n\n${text}\n`);
+};
+add('Chromium Embedded Framework (CEF)  https://github.com/chromiumembedded/cef', 'BSD-3-Clause', spare('CEF'));
 const meta = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', '--filter-platform', 'x86_64-pc-windows-msvc'], { cwd: path.join(root, 'rust'), env, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] }));
-for (const p of meta.packages) if (p.source) add(`${p.name} ${p.version} (Rust)  ${p.repository || ''}`, p.license, path.dirname(p.manifest_path));
+for (const p of meta.packages) if (p.source) add(`${p.name} ${p.version} (Rust)  ${p.repository || ''}`, p.license, texts(path.dirname(p.manifest_path)).join('\n\n') || (kept[p.name] && spare(kept[p.name])));
 const lock = require('../package-lock.json').packages;
-for (const [dir, p] of Object.entries(lock)) if (dir && !p.dev && fs.existsSync(path.join(root, dir))) add(`${dir.replace(/^.*node_modules\//, '')} ${p.version} (JavaScript)`, p.license, path.join(root, dir));
+for (const [dir, p] of Object.entries(lock)) if (dir && !p.dev && fs.existsSync(path.join(root, dir))) add(`${dir.replace(/^.*node_modules\//, '')} ${p.version} (JavaScript)`, p.license, texts(path.join(root, dir)).join('\n\n'));
 fs.writeFileSync(path.join(out, 'licenses', 'libraries.txt'), parts.join('\n'));
 fs.cpSync(path.join(root, 'THIRD-PARTY.md'), path.join(out, 'licenses', 'THIRD-PARTY.txt'));
 fs.cpSync(path.join(root, 'scripts', 'README.txt'), path.join(out, 'README.txt'));
+fs.cpSync(path.join(root, 'LICENSE'), path.join(out, 'LICENSE.txt'));
+// As plain text, because Windows has no program that opens .md files.
+fs.writeFileSync(path.join(out, 'PRIVACY.txt'), fs.readFileSync(path.join(root, 'PRIVACY.md'), 'utf8').replace(/^#+ /gm, '').replace(/\*\*|`/g, ''));
 
 // Stop if anything personal got in.
 const secrets = [require('os').userInfo().username, 'signing-key', 'BEGIN PRIVATE KEY', 'BEGIN RSA PRIVATE KEY'];

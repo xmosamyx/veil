@@ -1,6 +1,7 @@
 'use strict';
-// Usage: node test/run.js <tracking|network|storage|window|suggest|update|restart>
+// Usage: node test/run.js <tracking|network|storage|window|suggest|update|restart|idle>
 // Set VEIL_MAIN to app/resources/app.asar/src/main.js to test the packaged code.
+// Run suggest alone: its list closes, as it should, when another window takes the focus.
 // Each group runs the real browser with its own throwaway data folder.
 const path = require('path');
 const fs = require('fs');
@@ -33,10 +34,29 @@ if (!process.versions.electron) {
       console.log(`${temp.length ? 'FAIL' : 'ok  '}  no temporary downloads left after closing ${temp.join(', ')}`);
       bad ||= hits.length > 0 || temp.length > 0;
     }
+    if (group === 'idle' && !bad) bad = !quiet(path.join(data, 'net.json'), Number(fs.readFileSync(path.join(data, 'opened'), 'utf8')));
     try { fs.rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* temp folder */ }
     process.exit(bad ? 1 : 0);
   });
   return;
+}
+
+// Judged from the engine's own complete network log, not by watching from outside.
+function quiet(file, opened) {
+  const { events, contacts, requests } = require('../rust/test/netlog.js')(file);
+  let good = true;
+  const check = (name, ok, extra) => { good &&= ok; console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}  ${[...new Set(extra)].join(', ')}`); };
+  const quad9 = /^https:\/\/(9\.9\.9\.9|149\.112\.112\.112)(\/dns-query|$)/;
+  const github = 'https://api.github.com/repos/xmosamyx/veil/releases/latest';
+  const names = events.filter((e) => /^HOST_RESOLVER_MANAGER_(JOB|REQUEST)$/.test(e.type) && e.params.host).map((e) => ({ at: e.at, name: e.params.host }));
+  const early = (l) => l.filter((x) => x.at < opened);
+  check('while idle, only Quad9 and GitHub are looked for', early(names).every((x) => quad9.test(x.name) || x.name === 'https://api.github.com'), early(names).map((x) => x.name));
+  check('while idle, only they are asked for anything', early(requests).some((r) => r.url === github) && early(requests).every((r) => quad9.test(r.url) || r.url === github), early(requests).map((r) => r.url.replace(/\?dns=.*/, '')));
+  check('no unencrypted name lookups at any time', !contacts.some((c) => /:53$/.test(c.to)), contacts.map((c) => c.to));
+  const search = events.filter((e) => /^(PAC_FILE|WPAD|PROXY_SCRIPT)/.test(e.type)).map((e) => e.type);
+  check('the network is never asked for a proxy', !search.length, search);
+  check('the log does see real visits', requests.some((r) => r.at >= opened && r.url === 'https://example.com/'), []);
+  return good;
 }
 
 // Two launches sharing one data folder, with a leftover download held open by another program.
@@ -64,9 +84,10 @@ const { app, desktopCapturer, dialog } = require('electron');
 const MAIN = process.env.VEIL_MAIN ? path.resolve(process.env.VEIL_MAIN) : path.join(__dirname, '../src/main.js');
 app.commandLine.appendSwitch('use-fake-device-for-media-stream'); // no real camera in tests
 const veil = require(MAIN);
-const group = process.argv.find((a) => ['tracking', 'network', 'storage', 'window', 'suggest', 'update', 'restart'].includes(a));
+const group = process.argv.find((a) => ['tracking', 'network', 'storage', 'window', 'suggest', 'update', 'restart', 'idle'].includes(a));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-if (group !== 'update') veil.UPDATE.url = ''; // the other tests should not ask GitHub
+if (group === 'idle') app.commandLine.appendSwitch('log-net-log', path.join(process.env.VEIL_DATA, 'net.json'));
+else if (group !== 'update') veil.UPDATE.url = ''; // the other tests should not ask GitHub
 let failed = 0;
 const check = (name, ok, extra = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}${ok && !extra ? '' : `  ${typeof extra === 'string' ? extra : JSON.stringify(extra)}`}`); };
 async function until(fn, ms = 15000) {
@@ -175,6 +196,9 @@ const groups = {
     const cases = { 'news.com': 'https://news.com/', 'what is 2.5': 'search', 'localhost:3000': 'http://localhost:3000', 'file:///C:/Windows/win.ini': 'search', 'javascript:alert(1)': 'search', '3.14': 'search', hello: 'search' };
     const wrong = Object.entries(cases).filter(([i, w]) => { const u = veil.toUrl(i); return w === 'search' ? !u.startsWith('https://duckduckgo.com/?q=') : u !== w; });
     check('address bar tells addresses from searches', !wrong.length, wrong.map(([i]) => `${i} -> ${veil.toUrl(i)}`).join(' '));
+    const windows = (on, script = '') => `\r\nHKEY_CURRENT_USER\\Software\r\n    ProxyEnable    REG_DWORD    ${on}\r\n${script}    ProxyServer    REG_SZ    127.0.0.1:8080\r\n`;
+    const auto = (address) => windows('0x0', `    AutoConfigURL    REG_SZ    ${address}\r\n`);
+    check('a proxy counts only if it is set up in Windows', veil.hasProxy(windows('0x1')) && veil.hasProxy(auto('http://x/p.pac')) && ![windows('0x0'), auto(''), ''].some(veil.hasProxy));
   },
 
   async storage() {
@@ -282,7 +306,7 @@ const groups = {
     });
     const real = { ...veil.SUGGEST }; for (const k of Object.keys(real)) veil.SUGGEST[k] = `http://localhost:${engine}/?q=`;
     await until(() => ui(`document.querySelectorAll('.tab').length`));
-    const type = async (id, text, how = 'insertText') => { await ui(`(()=>{const f=document.getElementById('${id}');f.focus();f.value=${JSON.stringify(text)};f.dispatchEvent(new InputEvent('input',{inputType:'${how}',bubbles:true}))})()`); await sleep(700); };
+    const type = async (id, text, how = 'insertText', data = text) => { await ui(`(()=>{const f=document.getElementById('${id}');f.focus();f.value=${JSON.stringify(text)};f.dispatchEvent(new InputEvent('input',{inputType:'${how}',data:${JSON.stringify(data)},bubbles:true}))})()`); await sleep(700); };
     const key = (id, k) => ui(`document.getElementById('${id}').dispatchEvent(new KeyboardEvent('keydown',{key:'${k}',bubbles:true,cancelable:true}))`);
     const shown = () => ui(`document.getElementById('suggest').hidden?[]:[...document.querySelectorAll('#suggest div')].map(x=>x.textContent)`);
     const value = (id) => ui(`document.getElementById('${id}').value`);
@@ -304,8 +328,21 @@ const groups = {
     const n = asks.length;
     for (const t of ['news.com', 'https://bank.example/x y', 'me@news.com', 'localhost:8080', 'Zk3vP0q8Lm2Xw7Rt5Yb9Nc4Hd6Jf1Gs', 'a']) await type('start-input', t);
     check('addresses, e-mail addresses and long codes are never sent', asks.length === n, asks.slice(n));
-    await type('start-input', 'my secret phrase', 'insertFromPaste');
-    check('pasted text is never sent', asks.length === n, asks.slice(n));
+    const secret = 'my secret phrase'; const more = [`${secret}!`, 'insertText', '!']; const none = ['', 'deleteContentBackward', null];
+    const edit = async (...steps) => { for (const s of steps) await type('start-input', ...s); return asks.length === n; };
+    check('pasted text is never sent', await edit([secret, 'insertFromPaste']), asks.slice(n));
+    check('not even after typing more, or deleting some', await edit(more, ['my secret', 'deleteWordBackward', null]), asks.slice(n));
+    check('nor when undo brings it back', await edit(none, [secret, 'historyUndo', null], more), asks.slice(n));
+    check('nor when it was dropped in', await edit(none, [secret, 'insertFromDrop', null], more), asks.slice(n));
+    const flip = async () => { await ui(`document.getElementById('s-suggest').click()`); await sleep(500); };
+    await edit(none); await flip(); await edit([secret, 'insertFromPaste']); await flip();
+    check('nor when it was pasted while suggestions were off', await edit(more), asks.slice(n));
+    // The engine's own typing, so that the events people really cause are covered too.
+    const keys = async (text) => { veil.win.webContents.insertText(text); await sleep(700); }; veil.win.focus(); veil.win.webContents.focus(); await sleep(300);
+    await edit([secret, 'insertFromPaste']); await keys('!');
+    check('the same with real typing', asks.length === n && (await value('start-input')) === `${secret}!`, { value: await value('start-input'), asks: asks.slice(n) });
+    await ui(`document.getElementById('start-input').select()`); await keys('otter r');
+    check('typing something new suggests again', asks.length === n + 1 && asks.at(-1).t === 'otter r', asks.slice(n));
     await type('start-input', 'otter'); await ui(`document.querySelector('#suggest div').click()`); await sleep(600);
     check('clicking one searches for it', /duckduckgo\.com\/\?q=otter%20facts|duckduckgo\.com\/\?.*q=otter/.test((await url())), await url());
     await until(ready, 20000); await sleep(300);
@@ -363,6 +400,14 @@ const groups = {
     raw = 'x'.repeat(400000); check('a huge answer is refused', (await again()).includes('did not work'));
   },
 
+  async idle() {
+    veil.win.minimize();
+    await sleep(45000);
+    if (veil.snapshot().history.length) throw new Error('someone used the test window, so this run says nothing: run it again');
+    fs.writeFileSync(path.join(process.env.VEIL_DATA, 'opened'), String(Date.now()));
+    await open('https://example.com/');
+  },
+
   async restart() {
     const fs = require('fs');
     const base = path.join(process.env.VEIL_DATA, 'temp', 'old');
@@ -383,7 +428,9 @@ const groups = {
   },
 };
 
-veil.started.then(() => groups[group]()).catch((e) => { failed++; console.log(`FAIL  ${group}: ${e.stack}`); }).then(() => {
+// Windows does not draw a covered window: clicks on it are ignored and its timers slow down. So keep these in front.
+const inFront = ['window', 'suggest', 'update'].includes(group);
+veil.started.then(() => { if (inFront) veil.win.setAlwaysOnTop(true); return groups[group](); }).catch((e) => { failed++; console.log(`FAIL  ${group}: ${e.stack}`); }).then(() => {
   process.exitCode = failed ? 1 : 0;
   app.once('quit', () => process.exit(failed ? 1 : 0));
   veil.win.close();

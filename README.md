@@ -12,7 +12,7 @@ Download the ZIP from Releases, extract all of it, and open `Veil.exe`. Windows 
 
 ## Search suggestions
 
-Off until you turn them on under **Protection**. While on, what you type in the address bar goes to your chosen search engine as you type it, without cookies. Addresses, e-mail addresses, long codes and pasted text are never sent.
+Off until you turn them on under **Protection**. While on, what you type in the address bar goes to your chosen search engine as you type it, without cookies. Veil holds back pasted text, whole addresses, e-mail addresses and long codes. But it can send the start of an address or code while you are still typing it.
 
 ## Update notice
 
@@ -48,7 +48,7 @@ Open **Protection** (the shield) and press **Switch** to change between them. Se
 - `npm start`: run the JavaScript version from source
 - `npm run lists`: download fresh blocklists
 - `npm run package`: build only the JavaScript version into `app` (close Veil first)
-- `npm run test:tracking`, `test:network`, `test:storage`, `test:window`, `test:suggest`, `test:update`, `test:lock`
+- `npm run test:tracking`, `test:network`, `test:storage`, `test:window`, `test:suggest`, `test:update`, `test:restart`, `test:idle`, `test:lock`
 
 ## Updating the engine
 
@@ -64,7 +64,17 @@ then `npm run lists`, `npm run package` and the tests.
   still has it open, Windows blocks that; Veil warns you and deletes it at the next erase or start.
 - Windows can move memory to its page file. Full-disk encryption covers that.
 - Fingerprinting is reduced, not eliminated.
+- A proxy is used only if it is set up in Windows when Veil opens, so restart Veil after setting one up. Automatic proxy
+  search is not used otherwise, so a network that relies on it needs the proxy entered in Windows settings.
 - Pop-up windows open as tabs, so some "sign in with..." windows will not work.
 - Veil tells you about new versions but does not install them. Old engines have known security holes, so get new releases.
 
-Parts made by others are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+## Licence and privacy
+
+Veil's own code is © 2026 xmosamyx, under the [Mozilla Public License 2.0](LICENSE). You may use, change and share it. If you share a changed version, you must also share your changes to Veil's files under the same licence. Parts made by others, including the blocklists in `lists` and `rust/lists`, keep their own licences: see [THIRD-PARTY.md](THIRD-PARTY.md).
+
+For every other file here, this notice applies:
+
+> This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+[PRIVACY.md](PRIVACY.md) explains what Veil sends, what it saves, and how to report a security problem.

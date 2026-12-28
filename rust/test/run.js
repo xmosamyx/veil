@@ -329,7 +329,7 @@ const groups = {
       if (t.includes('slow')) setTimeout(answer, 3000); else answer();
     });
     v = await new Veil({ VEIL_TEST_SUGGEST: `http://localhost:${engine}/?q=` }).started();
-    const type = async (id, text, how = 'insertText') => { await ui(`(()=>{const f=document.getElementById('${id}');f.focus();f.value=${JSON.stringify(text)};f.dispatchEvent(new InputEvent('input',{inputType:'${how}',bubbles:true}))})()`); await sleep(700); };
+    const type = async (id, text, how = 'insertText', data = text) => { await ui(`(()=>{const f=document.getElementById('${id}');f.focus();f.value=${JSON.stringify(text)};f.dispatchEvent(new InputEvent('input',{inputType:'${how}',data:${JSON.stringify(data)},bubbles:true}))})()`); await sleep(700); };
     const key = (id, k) => ui(`document.getElementById('${id}').dispatchEvent(new KeyboardEvent('keydown',{key:'${k}',bubbles:true,cancelable:true}))`);
     const shown = () => ui(`document.getElementById('suggest').hidden?[]:[...document.querySelectorAll('#suggest div')].map(x=>x.textContent)`);
     const value = (id) => ui(`document.getElementById('${id}').value`);
@@ -351,8 +351,21 @@ const groups = {
     const n = asks.length;
     for (const t of ['news.com', 'https://bank.example/x y', 'me@news.com', 'localhost:8080', 'Zk3vP0q8Lm2Xw7Rt5Yb9Nc4Hd6Jf1Gs', 'a']) await type('start-input', t);
     check('addresses, e-mail addresses and long codes are never sent', asks.length === n, asks.slice(n));
-    await type('start-input', 'my secret phrase', 'insertFromPaste');
-    check('pasted text is never sent', asks.length === n, asks.slice(n));
+    const secret = 'my secret phrase'; const more = [`${secret}!`, 'insertText', '!']; const none = ['', 'deleteContentBackward', null];
+    const edit = async (...steps) => { for (const s of steps) await type('start-input', ...s); return asks.length === n; };
+    check('pasted text is never sent', await edit([secret, 'insertFromPaste']), asks.slice(n));
+    check('not even after typing more, or deleting some', await edit(more, ['my secret', 'deleteWordBackward', null]), asks.slice(n));
+    check('nor when undo brings it back', await edit(none, [secret, 'historyUndo', null], more), asks.slice(n));
+    check('nor when it was dropped in', await edit(none, [secret, 'insertFromDrop', null], more), asks.slice(n));
+    const flip = async () => { await ui(`document.getElementById('s-suggest').click()`); await sleep(500); };
+    await edit(none); await flip(); await edit([secret, 'insertFromPaste']); await flip();
+    check('nor when it was pasted while suggestions were off', await edit(more), asks.slice(n));
+    // The engine's own typing, so that the events people really cause are covered too.
+    const keys = async (text) => { await v.cdp('ui', 'Input.insertText', { text }); await sleep(700); }; await v.cdp('ui', 'Emulation.setFocusEmulationEnabled', { enabled: true });
+    await edit([secret, 'insertFromPaste']); await keys('!');
+    check('the same with real typing', asks.length === n && (await value('start-input')) === `${secret}!`, { value: await value('start-input'), asks: asks.slice(n) });
+    await ui(`document.getElementById('start-input').select()`); await keys('otter r');
+    check('typing something new suggests again', asks.length === n + 1 && asks.at(-1).t === 'otter r', asks.slice(n));
     await type('start-input', 'otter'); await ui(`document.querySelector('#suggest div').click()`); await sleep(600);
     check('clicking one searches for it', /duckduckgo\.com\/\?q=otter%20facts|duckduckgo\.com\/\?.*q=otter/.test((await url())), await url());
     await until(ready, 20000); await sleep(300);

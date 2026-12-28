@@ -3,6 +3,8 @@
 !/.gitignore
 !/README.md
 !/THIRD-PARTY.md
+!/LICENSE
+!/PRIVACY.md
 !/package.json
 !/package-lock.json
 !/src

@@ -5,6 +5,7 @@ const {
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { execFileSync } = require('child_process');
 const protect = require('./protect');
 const { Vault, TempFiles } = require('./store');
 
@@ -41,6 +42,14 @@ app.commandLine.appendSwitch('no-pings');
 // Third-party cookies are refused by the engine itself, including ones set by scripts.
 app.commandLine.appendSwitch('test-third-party-cookie-phaseout');
 app.commandLine.appendSwitch('disable-http-cache'); // default session only holds Veil's own window
+// A proxy set up in Windows is used. Otherwise connect directly, without the automatic proxy search:
+// that asks the local network by unencrypted lookup, and anyone on a shared Wi-Fi could answer it.
+const hasProxy = (values) => /^[ \t]*ProxyEnable[ \t]+REG_DWORD[ \t]+0x0*[1-9a-f]/im.test(values) || /^[ \t]*AutoConfigURL[ \t]+REG_\w*SZ[ \t]+\S/im.test(values);
+try {
+  const reg = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
+  const values = execFileSync(reg, ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'], { encoding: 'latin1', windowsHide: true, timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] });
+  if (!hasProxy(values)) app.commandLine.appendSwitch('no-proxy-server');
+} catch { /* cannot tell, so leave it to Windows: a proxy must never be bypassed */ }
 protocol.registerSchemesAsPrivileged([{ scheme: 'veil', privileges: { standard: true, secure: true } }]);
 
 const SEARCH = {
@@ -110,8 +119,9 @@ const signal = (name, arg) => win && !win.isDestroyed() && win.webContents.send(
 // ---- Temporary browsing session -------------------------------------------
 function applyDns() {
   // "secure" never falls back to unencrypted lookups. Quad9 also refuses known malicious sites.
+  // Given by number, so that finding it needs no unencrypted lookup either.
   app.configureHostResolver(settings().encryptedDns
-    ? { secureDnsMode: 'secure', secureDnsServers: ['https://dns.quad9.net/dns-query'] }
+    ? { secureDnsMode: 'secure', secureDnsServers: ['https://9.9.9.9/dns-query', 'https://149.112.112.112/dns-query'] }
     : { secureDnsMode: 'off' });
 }
 function applyFingerprint() {
@@ -609,7 +619,7 @@ started.catch((e) => { dialog.showErrorBox('Veil could not start', String(e?.mes
 
 // Used only by test/; the packaged app has no way to reach this.
 module.exports = {
-  started, commands, erase, createTab, go, toUrl, maySuggest, SUGGEST, UPDATE, VERSION, latestIn, newer,
+  started, commands, erase, createTab, go, toUrl, hasProxy, maySuggest, SUGGEST, UPDATE, VERSION, latestIn, newer,
   get win() { return win; }, get tabs() { return tabs; }, get ses() { return ses; }, get files() { return files; },
   get vault() { return vault; }, active, snapshot,
 };

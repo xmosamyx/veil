@@ -271,11 +271,15 @@ function showSuggest(field, list) {
 }
 for (const [id, form] of Object.entries(FIELDS)) {
   const f = $(id);
+  // Pasted text is never sent, not even after typing more: it may be a password or a private link.
+  // The same goes for text that was dropped in, or brought back by undo. Only typing is known to be typing.
+  let pasted = false;
   f.addEventListener('input', (e) => {
     closeSuggest();
     typed = f.value;
-    // Pasted text is never sent: it may be a password or a private link.
-    if (!state?.settings.suggest || /^insertFrom(Paste|Drop|Yank)/.test(e.inputType)) return;
+    if (!f.value || f.value === e.data) pasted = false; // nothing older is left
+    if (!/^(insertText|insertCompositionText|delete)/.test(e.inputType)) pasted = true;
+    if (!state?.settings.suggest || pasted) return;
     const n = asked;
     askTimer = setTimeout(async () => {
       const list = await veil.send('suggest', typed).catch(() => []);
